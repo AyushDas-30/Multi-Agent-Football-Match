@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "football-multi-agent-simulation"
+version = "0.1.0"
+description = "22-agent hierarchical football simulation platform"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0.0",
+    "pydantic>=2.10.0",
+    "pyyaml>=6.0.0",
+    "scipy>=1.12.0",
+]
+
+[project.optional-dependencies]
+data = [
+    "pandas>=2.2.0",
+    "pyarrow>=18.0.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+ml = [
+    "torch>=2.5.0",
+]
+rl = [
+    "gymnasium>=1.0.0",
+    "pettingzoo>=1.24.0",
+]
+api = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+]
+desktop = [
+    "PySide6>=6.8.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+]
+visualization = [
+    "pygame>=2.6.0",
+]
+
+[project.scripts]
+football-match = "simulation.run_match:main"
+football-api = "backend.main:main"
+football-desktop = "visualization.desktop.main_window:run_desktop_app"
+football-verify = "scripts.verify_reproducibility:main"
+
+[tool.setuptools.packages.find]
+include = ["simulation*", "agents*", "tactics*", "visualization*", "player_model*", "training*", "backend*", "analytics*", "scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v"

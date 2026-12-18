@@ -1,0 +1,118 @@
+seed: 42
+engine_version: "0.1.0"
+schema_version: "1.0.0"
+physics_config_version: "1.0.0"
+rule_config_version: "1.0.0"
+
+pitch:
+  length_m: 105.0
+  width_m: 68.0
+  goal_width_m: 7.32
+  goal_height_m: 2.44
+  penalty_area_length_m: 16.5
+  penalty_area_width_m: 40.32
+  goal_area_length_m: 5.5
+  goal_area_width_m: 18.32
+  penalty_spot_distance_m: 11.0
+  center_circle_radius_m: 9.15
+  corner_arc_radius_m: 1.0
+
+timing:
+  tick_rate_hz: 20
+  player_decision_interval_ticks: 4
+  tactical_review_interval_ticks: 20
+  half_duration_seconds: 2700.0
+  simulation_seconds_per_match_second: 1.0
+
+physics:
+  player_radius_m: 0.4
+  ball_radius_m: 0.11
+  ball_reach_radius_m: 1.0
+  ball_reach_height_m: 2.2
+  first_touch_speed_limit_mps: 18.0
+  goalkeeper_reach_radius_m: 1.8
+  goalkeeper_reach_height_m: 2.6
+  goalkeeper_catch_speed_limit_mps: 24.0
+  goalkeeper_parry_speed_factor: 0.45
+  goalkeeper_dive_recovery_ticks: 4
+  deflection_restitution: 0.5
+  self_reclaim_cooldown_ticks: 2
+  ball_carry_offset_m: 0.45
+  min_pass_speed_mps: 6.0
+  max_pass_speed_mps: 26.0
+  min_lofted_vz_mps: 4.0
+  max_lofted_vz_mps: 12.0
+  min_shot_speed_mps: 12.0
+  max_shot_speed_mps: 34.0
+  max_shot_vz_mps: 4.5
+  dribble_speed_factor: 0.90
+  gravity_mps2: 9.81
+  bounce_coefficient: 0.6
+  min_bounce_speed_mps: 0.25
+  ball_ground_friction_mps2: 2.5
+  ball_air_drag_per_s: 0.05
+  min_stamina_speed_factor: 0.70
+  stamina_drain_per_second: 1.5
+  stamina_recovery_per_second: 0.8
+  default_player_constraints:
+    max_speed_mps: 8.5
+    max_acceleration_mps2: 5.0
+    max_deceleration_mps2: 7.0
+    max_turn_rate_radps: 4.0
+
+action_timings:
+  move:
+    preparation_ticks: 0
+    execution_ticks: 1
+    recovery_ticks: 0
+  hold:
+    preparation_ticks: 0
+    execution_ticks: 1
+    recovery_ticks: 0
+  dribble:
+    preparation_ticks: 0
+    execution_ticks: 1
+    recovery_ticks: 0
+  press:
+    preparation_ticks: 0
+    execution_ticks: 1
+    recovery_ticks: 0
+  intercept:
+    preparation_ticks: 0
+    execution_ticks: 1
+    recovery_ticks: 1
+  pass:
+    preparation_ticks: 1
+    execution_ticks: 1
+    recovery_ticks: 2
+  shoot:
+    preparation_ticks: 2
+    execution_ticks: 1
+    recovery_ticks: 3
+  clear:
+    preparation_ticks: 1
+    execution_ticks: 1
+    recovery_ticks: 2
+  tackle:
+    preparation_ticks: 1
+    execution_ticks: 2
+    recovery_ticks: 4
+  goalkeeper:
+    preparation_ticks: 0
+    execution_ticks: 1
+    recovery_ticks: 0
+
+rules:
+  enable_offside: true
+  enable_fouls_and_cards: true
+  enable_penalties: true
+  enable_substitutions: true
+  offside_margin_m: 0.05
+  tackle_foul_base_prob: 0.08
+  tackle_from_behind_foul_prob: 0.28
+  tackle_miss_ball_foul_prob: 0.42
+  high_speed_collision_foul_mps: 9.0
+  yellow_card_severity_threshold: 0.55
+  red_card_severity_threshold: 0.92
+  max_substitutions_per_team: 5
+  auto_sub_stamina_threshold: 32.0

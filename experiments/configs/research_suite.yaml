@@ -1,0 +1,25 @@
+# Frozen Step 21 research experiment suite specification (§20.4 E1-E8, §24.1, §24.2)
+seeds: [11, 22, 33]
+max_ticks_per_match: 320
+nominal_half_seconds: 30.0
+mappo_train_steps: 48
+mappo_rollout_steps: 16
+mappo_epochs: 2
+imitation_epochs: 16
+behaviour_dataset_path: data/processed/behaviour/statsbomb_9_281/behaviour_dataset.json.gz
+profiles_path: data/profiles/statsbomb_9_281/profiles.json.gz
+imitation_ckpt_dir: experiments/results/imitation_statsbomb_9_281
+results_dir: experiments/results
+reports_dir: experiments/reports
+thresholds:
+  shots_min: 0.0
+  shots_max: 40.0
+  goals_min: 0.0
+  goals_max: 10.0
+  pass_completion_min: 0.25
+  pass_completion_max: 0.98
+  require_zero_illegal_possession: true
+  require_zero_replay_mismatches: true
+  require_zero_boundary_violations: true
+  max_action_jsd: 0.30
+  min_player_decisions: 3
