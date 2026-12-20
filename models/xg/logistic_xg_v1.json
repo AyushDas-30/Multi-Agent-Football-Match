@@ -1,0 +1,62 @@
+{
+  "model_version": "logistic_xg_v1",
+  "source": "statsbomb_open_data:1. Bundesliga_2023/2024",
+  "sample_count": 54,
+  "goal_rate": 0.09259259259259259,
+  "brier_score": 0.0815,
+  "log_loss": 0.282,
+  "mean_predicted_xg": 0.0926,
+  "l2_penalty": 0.5,
+  "training_seasons": [
+    "1. Bundesliga 2023/2024"
+  ],
+  "data_cutoff": "2026-12-17T20:33:00.126873+00:00",
+  "feature_definitions": {
+    "distance_m": "Euclidean distance from shot coordinates to center of target goal mouth (metres).",
+    "goal_angle_rad": "Visible horizontal opening angle between the two goalposts from shot position (radians).",
+    "is_open_play": "1.0 if shot occurs in open play; 0.0 for penalty or direct free kick.",
+    "is_header": "1.0 if body_part is head; 0.0 otherwise.",
+    "under_pressure": "1.0 if shot is taken under defender pressure; 0.0 otherwise.",
+    "gk_close_bonus": "1.0 if goalkeeper distance exceeds 12 m (exposed goal heuristic); 0.0 otherwise."
+  },
+  "calibration_bins": [
+    {
+      "bin_low": 0.0,
+      "bin_high": 0.05,
+      "count": 16,
+      "mean_predicted_xg": 0.0389,
+      "observed_goal_rate": 0.0
+    },
+    {
+      "bin_low": 0.05,
+      "bin_high": 0.15,
+      "count": 29,
+      "mean_predicted_xg": 0.0872,
+      "observed_goal_rate": 0.1034
+    },
+    {
+      "bin_low": 0.15,
+      "bin_high": 0.3,
+      "count": 8,
+      "mean_predicted_xg": 0.1837,
+      "observed_goal_rate": 0.25
+    },
+    {
+      "bin_low": 0.3,
+      "bin_high": 0.6,
+      "count": 1,
+      "mean_predicted_xg": 0.3788,
+      "observed_goal_rate": 0.0
+    }
+  ],
+  "artifact_sha256": "710081587164eed0495b1b3e70dba817b239d39184eefc8799468d28ad948efe",
+  "intercept": -1.4613,
+  "coefficients": {
+    "distance_m": -0.0647,
+    "goal_angle_rad": 1.2607,
+    "is_open_play": -0.2505,
+    "is_header": -1.5586,
+    "under_pressure": -0.3244,
+    "gk_close_bonus": 0.4
+  }
+}

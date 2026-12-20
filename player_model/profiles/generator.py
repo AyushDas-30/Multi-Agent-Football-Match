@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from player_model.features.per90 import PlayerFeatureRow, compute_player_feature_row
@@ -20,6 +21,7 @@ from player_model.normalization.percentiles import (
     select_normalization_cohort,
     shrink_percentile_score,
 )
+from player_model.profiles.evidence import build_profile_with_evidence
 from player_model.profiles.schemas import (
     PlayerProfile,
     PlayerProfileCohort,
@@ -254,6 +256,7 @@ def generate_player_profiles(
     bundle: IngestedDatasetBundle,
     *,
     config: ProfileGenerationConfig | None = None,
+    historical_profiles: Sequence[PlayerProfile] = (),
     require_real_data: bool = True,
 ) -> PlayerProfileCohort:
     """Validate ingested dataset and build season-specific profiles without leakage (§7–§8)."""
@@ -269,6 +272,10 @@ def generate_player_profiles(
             events_by_player[(ev.player_id, ev.team_id)].append(ev)
 
     stats_by_key = {(s.player_id, s.team_id): s for s in bundle.season_stats}
+    hist_by_player: dict[str, list[PlayerProfile]] = defaultdict(list)
+    for hp in historical_profiles:
+        hist_by_player[hp.player_id].append(hp)
+
     entries: list[tuple[PlayerIdentityRecord, PlayerFeatureRow, RawSeasonStatsRecord]] = []
     for identity in bundle.identities:
         key = (identity.player_id, identity.team_id)
@@ -280,7 +287,11 @@ def generate_player_profiles(
 
     grouped, overall = _collect_cohort_distributions([(i, r) for i, r, _ in entries])
     profiles = tuple(
-        _build_single_profile(identity, stat, row, bundle, grouped, overall, active_config)
+        build_profile_with_evidence(
+            _build_single_profile(identity, stat, row, bundle, grouped, overall, active_config),
+            historical_profiles=hist_by_player.get(identity.player_id, ()),
+            config=active_config,
+        )
         for identity, row, stat in entries
     )
     return PlayerProfileCohort(

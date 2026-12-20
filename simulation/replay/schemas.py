@@ -26,11 +26,14 @@ class ReproducibilityMetadata(BaseModel):
     dt_seconds: FiniteFloat = Field(gt=0.0)
     home_team_id: str = Field(min_length=1)
     away_team_id: str = Field(min_length=1)
+    home_team_name: str | None = None
+    away_team_name: str | None = None
     home_formation: FormationName
     away_formation: FormationName
     home_lineup: tuple[str, ...]
     away_lineup: tuple[str, ...]
     player_profile_versions: dict[str, str] = Field(default_factory=dict)
+    player_skills: dict[str, float] = Field(default_factory=dict)
     policy_versions: dict[str, str] = Field(default_factory=dict)
     tactical_controller_versions: dict[str, str] = Field(default_factory=dict)
     dataset_provenance: str = Field(default="synthetic_stage1_baseline", min_length=1)
@@ -46,6 +49,17 @@ class StateHashRecord(BaseModel):
     state_hash: str = Field(min_length=64, max_length=64)
 
 
+class ManualSubstitutionInput(BaseModel):
+    """Accepted manual substitution recorded at the tick it takes effect (Backlog item 2)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    team_id: str = Field(min_length=1)
+    player_out_id: str = Field(min_length=1)
+    player_in_id: str = Field(min_length=1)
+    reason: str = Field(default="manual_tactical", min_length=1)
+
+
 class RecordedTickInputs(BaseModel):
     """Tick-indexed decided player actions, active instructions, and external transitions."""
 
@@ -54,6 +68,7 @@ class RecordedTickInputs(BaseModel):
     tick: int = Field(ge=0)
     actions: dict[str, Action] = Field(default_factory=dict)
     instructions: dict[str, TeamInstruction] = Field(default_factory=dict)
+    substitutions: tuple[ManualSubstitutionInput, ...] = ()
     second_half_started: bool = False
 
 
@@ -67,6 +82,7 @@ class MatchReplay(BaseModel):
     tick_inputs: tuple[RecordedTickInputs, ...] = ()
     state_hashes: tuple[StateHashRecord, ...] = ()
     events: tuple[MatchEvent, ...] = ()
+    pending_substitutions: tuple[ManualSubstitutionInput, ...] = ()
     final_world: WorldState
 
 

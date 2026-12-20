@@ -126,6 +126,11 @@ def step_replay_tick(
         )
         engine.apply_external_world_update(clock_res.world)
         emitted.extend(clock_res.events)
+    for sub in record.substitutions:
+        sub_res, _ = engine.apply_manual_substitution(
+            sub.team_id, sub.player_out_id, sub.player_in_id, reason=sub.reason
+        )
+        emitted.extend(sub_res.events)
     result = engine.step()
     emitted.extend(result.events)
     return emitted, result.world
@@ -168,7 +173,34 @@ def create_replay_engine(
         pitch=pitch,
         controllers=controllers,
         bench_agents=bench_agents or None,
+        player_skills=replay.metadata.player_skills or None,
     )
+
+
+def _apply_pending_substitutions(
+    engine: SimulationEngine,
+    replay: MatchReplay,
+    expected_events_by_tick: dict[int, list[MatchEvent]],
+    verified: int,
+) -> ReplayVerificationResult | None:
+    """Apply substitutions finalized before the next simulation tick and verify their events."""
+    if not replay.pending_substitutions:
+        return None
+    pending_tick = engine.world.tick
+    emitted: list[MatchEvent] = []
+    for sub in replay.pending_substitutions:
+        sub_res, _ = engine.apply_manual_substitution(
+            sub.team_id, sub.player_out_id, sub.player_in_id, reason=sub.reason
+        )
+        emitted.extend(sub_res.events)
+    if not _events_match(emitted, expected_events_by_tick.get(pending_tick, [])):
+        return ReplayVerificationResult(
+            matched=False,
+            first_divergent_tick=pending_tick,
+            divergence_reason="events_mismatch",
+            verified_ticks=verified,
+        )
+    return None
 
 
 def replay_recorded_match(replay: MatchReplay) -> ReplayVerificationResult:
@@ -200,6 +232,12 @@ def replay_recorded_match(replay: MatchReplay) -> ReplayVerificationResult:
                 verified_ticks=verified,
             )
         verified += 1
+
+    pending_failure = _apply_pending_substitutions(
+        engine, replay, expected_events_by_tick, verified
+    )
+    if pending_failure is not None:
+        return pending_failure
 
     if hash_world_state(engine.world) != hash_world_state(replay.final_world):
         fail_tick = replay.tick_inputs[-1].tick if replay.tick_inputs else 0

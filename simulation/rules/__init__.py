@@ -6,6 +6,11 @@ from simulation.rules.boundaries import (
     check_pitch_boundaries,
 )
 from simulation.rules.fouls import CardType, FoulCheckResult, check_fouls_and_cards
+from simulation.rules.free_kicks import (
+    FREE_KICK_SETBACK_M,
+    compute_free_kick_wall_positions,
+    enforce_free_kick_setback,
+)
 from simulation.rules.goals import GoalCheckResult, check_goal_scored
 from simulation.rules.offside import (
     OffsideCheckResult,
@@ -26,6 +31,7 @@ __all__ = [
     "BoundaryCheckResult",
     "CardType",
     "ClockUpdateResult",
+    "FREE_KICK_SETBACK_M",
     "FoulCheckResult",
     "GoalCheckResult",
     "OffsideCheckResult",
@@ -38,7 +44,9 @@ __all__ = [
     "check_goal_scored",
     "check_offside",
     "check_pitch_boundaries",
+    "compute_free_kick_wall_positions",
     "compute_offside_line_x",
+    "enforce_free_kick_setback",
     "evaluate_pass_offside_candidates",
     "is_player_in_offside_position",
     "start_second_half",

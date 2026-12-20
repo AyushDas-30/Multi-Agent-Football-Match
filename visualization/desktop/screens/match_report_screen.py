@@ -260,6 +260,10 @@ class MatchReportScreen(QWidget):
         else:
             if self._frame_idx >= len(self._frames) - 1:
                 self._frame_idx = 0
+                self.replay_slider.blockSignals(True)
+                self.replay_slider.setValue(0)
+                self.replay_slider.blockSignals(False)
+                self._show_frame(0)
             self._replay_timer.start()
             self.replay_play_btn.setText("Pause")
 

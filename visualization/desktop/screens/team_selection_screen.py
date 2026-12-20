@@ -1,4 +1,4 @@
-"""Screen 2: Competition, season, home club, away club, and simulation settings (§17.2)."""
+"""Screen 2: Match side names, formations, and simulation settings (Step 33)."""
 
 from __future__ import annotations
 
@@ -12,25 +12,31 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from backend.api.schemas.api_models import PolicyChoice, TeamSummary
+from backend.api.schemas.api_models import PolicyChoice
+from tactics.formations import FormationName
 from visualization.desktop.client import BackendBridge
 
 
 class TeamSelectionConfig(BaseModel):
-    """Confirmed Screen 2 competition, season, clubs, and run configuration."""
+    """Confirmed Screen 2 user-named sides, formations, and match run settings."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    competition: str
-    season: str
-    home_team_id: str
-    away_team_id: str
+    competition: str = ""
+    season: str = ""
+    home_team_id: str = "home"
+    away_team_id: str = "away"
+    home_name: str = "Home XI"
+    away_name: str = "Away XI"
+    home_formation: FormationName = FormationName.FOUR_THREE_THREE
+    away_formation: FormationName = FormationName.FOUR_THREE_THREE
     seed: int = 42
     nominal_half_seconds: float = 60.0
     max_ticks: int = 1200
@@ -39,27 +45,32 @@ class TeamSelectionConfig(BaseModel):
 
 
 class TeamSelectionScreen(QWidget):
-    """Screen 2 club, competition, and season selector."""
+    """Screen 2 editable side names, formation choices, and match settings."""
 
     selectionConfirmed = Signal(object)
 
     def __init__(self, bridge: BackendBridge, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.bridge = bridge
-        self._teams: list[TeamSummary] = []
         self._build_ui()
-        self._load_competitions()
+        self._update_summary()
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        heading = QLabel("Team, Competition & Season Selection")
+        heading = QLabel("Match Sides, Formations & Settings")
         heading.setStyleSheet("font-size: 18px; font-weight: bold;")
 
         form = QFormLayout()
-        self.comp_combo = QComboBox()
-        self.season_combo = QComboBox()
-        self.home_combo = QComboBox()
-        self.away_combo = QComboBox()
+        self.home_name_edit = QLineEdit("Home XI")
+        self.home_name_edit.setPlaceholderText("Enter Home side name...")
+        self.away_name_edit = QLineEdit("Away XI")
+        self.away_name_edit.setPlaceholderText("Enter Away side name...")
+        self.home_formation_combo = QComboBox()
+        self.away_formation_combo = QComboBox()
+        for formation in FormationName:
+            self.home_formation_combo.addItem(f"{formation.value}", formation)
+            self.away_formation_combo.addItem(f"{formation.value}", formation)
+
         self.seed_spin = QSpinBox()
         self.seed_spin.setRange(0, 999999)
         self.seed_spin.setValue(42)
@@ -72,29 +83,30 @@ class TeamSelectionScreen(QWidget):
         self.controllers_chk = QCheckBox("Enable Dynamic 20-Tick Tactical Controllers")
         self.controllers_chk.setChecked(True)
 
-        form.addRow("Competition:", self.comp_combo)
-        form.addRow("Season:", self.season_combo)
-        form.addRow("Home Club:", self.home_combo)
-        form.addRow("Away Club:", self.away_combo)
+        form.addRow("Home Side Name:", self.home_name_edit)
+        form.addRow("Home Formation:", self.home_formation_combo)
+        form.addRow("Away Side Name:", self.away_name_edit)
+        form.addRow("Away Formation:", self.away_formation_combo)
         form.addRow("Random Seed:", self.seed_spin)
         form.addRow("Half Duration (s):", self.half_sec_spin)
         form.addRow("Agent Policy:", self.policy_combo)
         form.addRow("Tactics:", self.controllers_chk)
 
         self.summary_label = QLabel("")
-        self.status_label = QLabel("")
+        self.status_label = QLabel("Next screen starts with 11 empty slots per side (no auto-fill).")
+        self.status_label.setStyleSheet("color: #9bb1c9;")
 
         btn_row = QHBoxLayout()
-        self.continue_btn = QPushButton("Next: Build Starting XI")
+        self.continue_btn = QPushButton("Next: Build Starting XIs Manually")
         self.continue_btn.setMinimumHeight(34)
         self.continue_btn.clicked.connect(self._confirm_selection)
         btn_row.addStretch(1)
         btn_row.addWidget(self.continue_btn)
 
-        self.comp_combo.currentIndexChanged.connect(self._on_competition_changed)
-        self.season_combo.currentIndexChanged.connect(self._on_season_changed)
-        self.home_combo.currentIndexChanged.connect(self._update_summary)
-        self.away_combo.currentIndexChanged.connect(self._update_summary)
+        self.home_name_edit.textChanged.connect(self._update_summary)
+        self.away_name_edit.textChanged.connect(self._update_summary)
+        self.home_formation_combo.currentIndexChanged.connect(self._update_summary)
+        self.away_formation_combo.currentIndexChanged.connect(self._update_summary)
 
         root.addWidget(heading)
         root.addLayout(form)
@@ -103,70 +115,36 @@ class TeamSelectionScreen(QWidget):
         root.addStretch(1)
         root.addLayout(btn_row)
 
-    def _load_competitions(self) -> None:
-        self.comp_combo.blockSignals(True)
-        self.comp_combo.clear()
-        for comp in self.bridge.list_competitions():
-            self.comp_combo.addItem(
-                f"{comp.competition} ({comp.team_count} teams)", comp.competition
-            )
-        self.comp_combo.blockSignals(False)
-        self._on_competition_changed()
-
-    def _on_competition_changed(self) -> None:
-        comp = self.comp_combo.currentData()
-        self.season_combo.blockSignals(True)
-        self.season_combo.clear()
-        if comp:
-            for item in self.bridge.list_seasons(competition=str(comp)):
-                self.season_combo.addItem(f"{item.season} ({item.player_count} players)", item.season)
-        self.season_combo.blockSignals(False)
-        self._on_season_changed()
-
-    def _on_season_changed(self) -> None:
-        comp = self.comp_combo.currentData()
-        season = self.season_combo.currentData()
-        self._teams = list(self.bridge.list_teams(competition=comp, season=season))
-        self.home_combo.blockSignals(True)
-        self.away_combo.blockSignals(True)
-        self.home_combo.clear()
-        self.away_combo.clear()
-        for t in self._teams:
-            label = f"{t.team_name} ({t.player_count} players)"
-            self.home_combo.addItem(label, t.team_id)
-            self.away_combo.addItem(label, t.team_id)
-        if len(self._teams) >= 2:
-            self.home_combo.setCurrentIndex(0)
-            self.away_combo.setCurrentIndex(1)
-        self.home_combo.blockSignals(False)
-        self.away_combo.blockSignals(False)
-        self._update_summary()
-
     def _update_summary(self) -> None:
-        h = self.home_combo.currentData()
-        a = self.away_combo.currentData()
-        if not h or not a:
-            self.summary_label.setText("Select home and away teams.")
-            self.continue_btn.setEnabled(False)
-            return
-        if h == a:
-            self.summary_label.setText("Home and away clubs must be distinct.")
+        h_name = self.home_name_edit.text().strip()
+        a_name = self.away_name_edit.text().strip()
+        if not h_name or not a_name:
+            self.summary_label.setText("Enter names for both sides.")
             self.summary_label.setStyleSheet("color: #f07878;")
             self.continue_btn.setEnabled(False)
             return
+        if h_name.casefold() == a_name.casefold():
+            self.summary_label.setText("Home and away side names must be distinct.")
+            self.summary_label.setStyleSheet("color: #f07878;")
+            self.continue_btn.setEnabled(False)
+            return
+        h_form = FormationName(self.home_formation_combo.currentData())
+        a_form = FormationName(self.away_formation_combo.currentData())
         self.summary_label.setStyleSheet("color: #9be0aa;")
         self.summary_label.setText(
-            f"Fixture ready: {self.home_combo.currentText()} vs {self.away_combo.currentText()}"
+            f"Fixture: {h_name} ({h_form.value}) vs {a_name} ({a_form.value})"
         )
         self.continue_btn.setEnabled(True)
 
     def current_config(self) -> TeamSelectionConfig:
-        """Return currently selected Screen 2 fixture configuration."""
+        """Return currently entered Screen 2 match configuration."""
         return TeamSelectionConfig(
-            competition=str(self.comp_combo.currentData() or ""),
-            season=str(self.season_combo.currentData() or ""),
-            home_team_id=str(self.home_combo.currentData() or "home"),
-            away_team_id=str(self.away_combo.currentData() or "away"),
+            home_team_id="home",
+            away_team_id="away",
+            home_name=self.home_name_edit.text().strip() or "Home XI",
+            away_name=self.away_name_edit.text().strip() or "Away XI",
+            home_formation=FormationName(self.home_formation_combo.currentData()),
+            away_formation=FormationName(self.away_formation_combo.currentData()),
             seed=int(self.seed_spin.value()),
             nominal_half_seconds=float(self.half_sec_spin.value()),
             policy_variant=PolicyChoice(self.policy_combo.currentData()),

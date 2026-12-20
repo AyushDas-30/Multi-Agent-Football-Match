@@ -39,6 +39,7 @@ from simulation.physics.goalkeeper import (
     step_goalkeeper_dive_recovery,
 )
 from simulation.physics.movement import MovementCommand
+from simulation.physics.possession import compute_first_touch_error_m
 from simulation.pitch import Pitch
 from simulation.player_state import PlayerState
 from simulation.world_state import MatchPlayPhase, WorldState
@@ -91,6 +92,38 @@ def compute_pass_velocity(
         )
         return (speed * ux, speed * uy, vz)
     return (speed * ux, speed * uy, 0.0)
+
+
+def compute_pass_speed_for_arrival(
+    distance_m: float,
+    desired_arrival_speed_mps: float,
+    physics: PhysicsConfig,
+) -> float:
+    """Compute initial ground kick speed v0 = sqrt(vf^2 + 2*mu*d) clamped to config limits (Step 40)."""
+    d = max(0.0, float(distance_m))
+    vf = max(0.0, float(desired_arrival_speed_mps))
+    v0 = math.sqrt(vf * vf + 2.0 * physics.ball_ground_friction_mps2 * d)
+    return max(physics.min_pass_speed_mps, min(physics.max_pass_speed_mps, v0))
+
+
+def compute_led_pass_target(
+    ball_pos: Position2D,
+    receiver_pos: Position2D,
+    receiver_vel: tuple[float, float],
+    *,
+    pass_speed_mps: float,
+    through_lead_s: float = 0.0,
+) -> Position2D:
+    """Iteratively lead a moving receiver (plus optional through-ball lead time) (Step 40)."""
+    rvx, rvy = receiver_vel
+    speed = max(1.0, float(pass_speed_mps))
+    tx, ty = receiver_pos.x, receiver_pos.y
+    for _ in range(4):
+        dist = math.hypot(tx - ball_pos.x, ty - ball_pos.y)
+        t_flight = dist / speed + max(0.0, through_lead_s)
+        tx = receiver_pos.x + rvx * t_flight
+        ty = receiver_pos.y + rvy * t_flight
+    return Position2D(x=tx, y=ty)
 
 
 def compute_shot_velocity(
@@ -202,6 +235,13 @@ def _start_or_keep_lifecycle(
     )
 
 
+def _clamp_target_to_pitch(target: Position2D, pitch: Pitch) -> Position2D:
+    return Position2D(
+        x=max(0.5, min(pitch.length_m - 0.5, target.x)),
+        y=max(0.5, min(pitch.width_m - 0.5, target.y)),
+    )
+
+
 def _launch_kick_ball(
     ball: BallState,
     player: PlayerState,
@@ -209,20 +249,52 @@ def _launch_kick_ball(
     action_id: str,
     world: WorldState,
     physics: PhysicsConfig,
+    pitch: Pitch | None = None,
 ) -> BallState:
     if isinstance(action, PassAction):
         target_pos = action.target_position
-        if (
-            action.target_player_id is not None
-            and distance_2d(ball.position, target_pos) < 1e-6
-        ):
-            target = world.get_player(action.target_player_id)
-            if target is not None:
-                target_pos = target.position
-        resolved_pass = action.model_copy(update={"target_position": target_pos})
-        vx, vy, vz = compute_pass_velocity(
-            ball.position, resolved_pass, physics, player.facing_angle
+        target_player = (
+            world.get_player(action.target_player_id)
+            if action.target_player_id is not None
+            else None
         )
+        if target_player is not None and distance_2d(ball.position, target_pos) < 1e-6:
+            target_pos = target_player.position
+        est_dist = distance_2d(ball.position, target_pos)
+        base_speed = (
+            compute_pass_speed_for_arrival(est_dist, physics.pass_desired_arrival_speed_mps, physics)
+            if physics.use_arrival_speed_passes
+            else (
+                physics.min_pass_speed_mps
+                + action.power * (physics.max_pass_speed_mps - physics.min_pass_speed_mps)
+            )
+        )
+        if physics.use_led_pass_targeting and target_player is not None:
+            lead_s = physics.pass_through_lead_s if action.pass_type == PassType.THROUGH else 0.0
+            led_pos = compute_led_pass_target(
+                ball.position,
+                target_player.position,
+                (target_player.vx, target_player.vy),
+                pass_speed_mps=base_speed,
+                through_lead_s=lead_s,
+            )
+            target_pos = _clamp_target_to_pitch(led_pos, pitch) if pitch is not None else led_pos
+        resolved_pass = action.model_copy(update={"target_position": target_pos})
+        if physics.use_arrival_speed_passes and action.pass_type != PassType.LOFTED:
+            dx = target_pos.x - ball.x
+            dy = target_pos.y - ball.y
+            dist = math.hypot(dx, dy)
+            ux, uy = (dx / dist, dy / dist) if dist > 1e-9 else heading_to_unit_vector(player.facing_angle)
+            speed = compute_pass_speed_for_arrival(
+                dist, physics.pass_desired_arrival_speed_mps, physics
+            )
+            if action.pass_type == PassType.THROUGH:
+                speed = min(physics.max_pass_speed_mps, speed * 1.05)
+            vx, vy, vz = (speed * ux, speed * uy, 0.0)
+        else:
+            vx, vy, vz = compute_pass_velocity(
+                ball.position, resolved_pass, physics, player.facing_angle
+            )
     elif isinstance(action, ShootAction):
         vx, vy, vz = compute_shot_velocity(action, physics)
     elif isinstance(action, ClearAction):
@@ -371,6 +443,7 @@ def _apply_kick_and_resume(
     working_world: WorldState,
     physics: PhysicsConfig,
     events: list[MatchEvent],
+    pitch: Pitch | None = None,
 ) -> tuple[ActionLifecycleState, WorldState]:
     assert state.action is not None and state.action_id is not None
     new_ball = _launch_kick_ball(
@@ -380,6 +453,7 @@ def _apply_kick_and_resume(
         state.action_id,
         working_world,
         physics,
+        pitch=pitch,
     )
     resuming = working_world.play_phase in {MatchPlayPhase.KICK_OFF, MatchPlayPhase.RESTART}
     if resuming:
@@ -465,7 +539,7 @@ def _process_single_player(
             return (player.model_copy(update={"action_state": ActionLifecycleState()}), working_world, None)
         if _is_kick_action(state.action) and not state.kick_applied:
             state, working_world = _apply_kick_and_resume(
-                player, state, working_world, config.physics, events
+                player, state, working_world, config.physics, events, pitch=pitch
             )
         elif isinstance(state.action, GoalkeeperAction) and state.action.kind in {
             GoalkeeperActionKind.CATCH,

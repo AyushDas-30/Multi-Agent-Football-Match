@@ -2,15 +2,20 @@
 
 import math
 
-from agents.observations import AgentObservation, ObservedBall
+from agents.observations import AgentObservation, ObservedBall, PassingLaneEstimate
+from player_model.embeddings.conditioning import (
+    PlayerConditioningVector,
+    extract_conditioning_vector,
+)
+from player_model.profiles.schemas import PlayerProfile
 from simulation.actions.schemas import Action, GoalkeeperAction, GoalkeeperActionKind
 from simulation.ball_state import BallPossessionState, BallState
 from simulation.config import PhysicsConfig
 from simulation.coordinates import Position2D, TeamSide, distance_2d
 from simulation.pitch import GoalMouth, Pitch, PitchBox
-from simulation.player_state import PlayerAvailability, PlayerState
+from simulation.player_state import PlayerAvailability, PlayerRole, PlayerState
 from simulation.world_state import MatchPlayPhase, WorldState
-from tactics.instructions import TeamInstruction
+from tactics.instructions import BuildUpStyle, TeamInstruction
 
 
 def _clamp_box(pos: Position2D, box: PitchBox, margin_m: float = 0.0) -> Position2D:
@@ -106,9 +111,9 @@ def _angle_bisector_position(
     dy = ball.y - goal.center.y
     dist = math.hypot(dx, dy)
     if dist < 1e-6:
-        standoff_x = 1.5 if goal.goal_line_x < pitch.halfway_x else -1.5
+        standoff_x = 1.8 if goal.goal_line_x < pitch.halfway_x else -1.8
         return Position2D(x=goal.goal_line_x + standoff_x, y=goal.center.y)
-    standoff = min(4.5, max(1.5, dist * 0.08))
+    standoff = min(4.5, max(1.8, dist * 0.08))
     raw = Position2D(
         x=goal.goal_line_x + (dx / dist) * standoff,
         y=goal.center.y + (dy / dist) * standoff,
@@ -117,8 +122,98 @@ def _angle_bisector_position(
     return _clamp_box(Position2D(x=raw.x, y=clamped_y), goal_area, margin_m=0.2)
 
 
+def _is_one_on_one(
+    observation: AgentObservation, obs_ball: ObservedBall, goal: GoalMouth
+) -> bool:
+    if obs_ball.possession_state != BallPossessionState.CONTROLLED or obs_ball.owner_id is None:
+        return False
+    if not any(opp.player_id == obs_ball.owner_id for opp in observation.opponents):
+        return False
+    ball_goal_dist = distance_2d(obs_ball.position, goal.center)
+    if ball_goal_dist > 22.0:
+        return False
+    return not any(
+        mate.role != PlayerRole.GK and distance_2d(mate.position, goal.center) < ball_goal_dist - 1.5
+        for mate in observation.teammates
+    )
+
+
+def _tactical_gk_position(
+    observation: AgentObservation,
+    obs_ball: ObservedBall,
+    goal: GoalMouth,
+    penalty_box: PitchBox,
+    goal_area: PitchBox,
+    instruction: TeamInstruction,
+    sweeper_tendency: float,
+    pitch: Pitch,
+) -> Position2D:
+    dx = obs_ball.position.x - goal.goal_line_x
+    dy = obs_ball.position.y - goal.center.y
+    dist = math.hypot(dx, dy)
+    if dist < 1e-6:
+        standoff_x = 2.5 if goal.goal_line_x < pitch.halfway_x else -2.5
+        return Position2D(x=goal.goal_line_x + standoff_x, y=goal.center.y)
+    if _is_one_on_one(observation, obs_ball, goal):
+        standoff = min(6.5, max(2.2, dist * 0.28))
+        bound_box = penalty_box
+    elif dist > 38.0:
+        # Step up off the goal line in build-up / high-line phases to sweep behind defenders.
+        line_bonus = (instruction.defensive_line - 0.5) * 6.0
+        attr_bonus = (sweeper_tendency - 0.5) * 4.0
+        standoff = min(13.5, max(2.8, 2.5 + (dist - 18.0) * 0.12 + line_bonus + attr_bonus))
+        bound_box = penalty_box
+    else:
+        standoff = min(5.0, max(1.8, dist * 0.10 + (instruction.defensive_line - 0.5) * 2.0))
+        bound_box = goal_area
+    raw = Position2D(
+        x=goal.goal_line_x + (dx / dist) * standoff,
+        y=goal.center.y + (dy / dist) * standoff,
+    )
+    clamped_y = min(max(raw.y, goal.y_min - 1.5), goal.y_max + 1.5)
+    return _clamp_box(Position2D(x=raw.x, y=clamped_y), bound_box, margin_m=0.25)
+
+
+def _gk_lane_score(
+    lane: PassingLaneEstimate,
+    observation: AgentObservation,
+    instruction: TeamInstruction,
+    distribution_skill: float,
+) -> float:
+    dx = lane.target_position.x - observation.own_position.x
+    forward = dx if observation.attacks_positive_x else -dx
+    if instruction.build_up == BuildUpStyle.SHORT:
+        dist_score = -abs(lane.distance_m - 16.0) * 0.35
+    elif instruction.build_up == BuildUpStyle.DIRECT:
+        dist_score = forward * (0.40 + 0.25 * distribution_skill)
+    else:
+        dist_score = forward * (0.20 + 0.15 * distribution_skill)
+        if lane.distance_m < 10.0 or lane.distance_m > 52.0:
+            dist_score -= 6.0
+    stale_pen = 10.0 if lane.is_stale else 0.0
+    return dist_score - lane.interception_risk * 28.0 - stale_pen
+
+
 class SimpleGoalkeeperPolicy:
-    """Deterministic baseline goalkeeper policy covering positioning, saves, and distribution."""
+    """Deterministic goalkeeper policy with tactical sweeping, 1v1s, saves, and distribution."""
+
+    def __init__(self, profile: PlayerProfile | None = None) -> None:
+        self._conditioning: PlayerConditioningVector | None = (
+            extract_conditioning_vector(profile, PlayerRole.GK) if profile is not None else None
+        )
+
+    def _sweeper_tendency(self) -> float:
+        if self._conditioning is None:
+            return 0.5
+        val = (
+            0.5
+            + 0.5 * (self._conditioning.defensive_awareness - 0.5)
+            + 0.35 * (self._conditioning.pace - 0.5)
+        )
+        return min(0.9, max(0.2, val))
+
+    def _distribution_skill(self) -> float:
+        return self._conditioning.passing if self._conditioning is not None else 0.5
 
     def decide(
         self,
@@ -254,8 +349,7 @@ class SimpleGoalkeeperPolicy:
         pitch: Pitch,
         physics: PhysicsConfig,
     ) -> Action:
-        """Select a GoalkeeperAction strictly from filtered AgentObservation."""
-        del team_instruction
+        """Select a GoalkeeperAction from filtered observation, tactics, and attributes."""
         side = (
             TeamSide.HOME
             if observation.attacks_positive_x == observation.home_attacks_positive_x
@@ -265,21 +359,36 @@ class SimpleGoalkeeperPolicy:
         penalty_box = pitch.defending_penalty_area(side, observation.home_attacks_positive_x)
         goal_area = pitch.defending_goal_area(side, observation.home_attacks_positive_x)
 
+        standoff = 2.0 + 2.5 * team_instruction.defensive_line
+        base_x = (
+            defending_goal.goal_line_x + standoff
+            if defending_goal.goal_line_x < pitch.halfway_x
+            else defending_goal.goal_line_x - standoff
+        )
+        base_pos = Position2D(x=base_x, y=defending_goal.center.y)
+
         if observation.play_phase in {MatchPlayPhase.KICK_OFF, MatchPlayPhase.RESTART}:
             if observation.is_restart_taker:
-                return self._obs_distribution(observation, pitch)
+                return self._obs_distribution(observation, team_instruction, pitch)
             return GoalkeeperAction(
-                kind=GoalkeeperActionKind.POSITIONING, target_position=defending_goal.center
+                kind=GoalkeeperActionKind.POSITIONING, target_position=base_pos
             )
         if observation.has_ball:
-            return self._obs_distribution(observation, pitch)
+            return self._obs_distribution(observation, team_instruction, pitch)
         obs_ball = observation.ball
         if obs_ball is None:
             return GoalkeeperAction(
-                kind=GoalkeeperActionKind.POSITIONING, target_position=defending_goal.center
+                kind=GoalkeeperActionKind.POSITIONING, target_position=base_pos
             )
         return self._obs_defend_ball(
-            observation, obs_ball, defending_goal, penalty_box, goal_area, pitch, physics
+            observation,
+            obs_ball,
+            defending_goal,
+            penalty_box,
+            goal_area,
+            team_instruction,
+            pitch,
+            physics,
         )
 
     def _obs_defend_ball(
@@ -289,6 +398,7 @@ class SimpleGoalkeeperPolicy:
         defending_goal: GoalMouth,
         penalty_box: PitchBox,
         goal_area: PitchBox,
+        team_instruction: TeamInstruction,
         pitch: Pitch,
         physics: PhysicsConfig,
     ) -> GoalkeeperAction:
@@ -323,7 +433,7 @@ class SimpleGoalkeeperPolicy:
                 )
             return GoalkeeperAction(kind=GoalkeeperActionKind.POSITIONING, target_position=intercept_pos)
 
-        if self._obs_sweeper_ready(observation, obs_ball, penalty_box):
+        if self._obs_sweeper_ready(observation, obs_ball, penalty_box, goal_area):
             gk_dist = distance_2d(observation.own_position, obs_ball.position)
             kind = (
                 GoalkeeperActionKind.CATCH
@@ -334,26 +444,36 @@ class SimpleGoalkeeperPolicy:
 
         return GoalkeeperAction(
             kind=GoalkeeperActionKind.POSITIONING,
-            target_position=_angle_bisector_position(ball_proxy, defending_goal, goal_area, pitch),
+            target_position=_tactical_gk_position(
+                observation,
+                obs_ball,
+                defending_goal,
+                penalty_box,
+                goal_area,
+                team_instruction,
+                self._sweeper_tendency(),
+                pitch,
+            ),
         )
 
     def _obs_distribution(
-        self, observation: AgentObservation, pitch: Pitch
+        self,
+        observation: AgentObservation,
+        team_instruction: TeamInstruction,
+        pitch: Pitch,
     ) -> GoalkeeperAction:
         if not observation.passing_lanes:
             fallback = Position2D(x=pitch.halfway_x, y=pitch.width_m * 0.8)
             return GoalkeeperAction(
-                kind=GoalkeeperActionKind.DISTRIBUTION, target_position=fallback, power=0.8
+                kind=GoalkeeperActionKind.DISTRIBUTION, target_position=fallback, power=0.72
             )
-        best_lane = min(
+        dist_skill = self._distribution_skill()
+        best_lane = max(
             observation.passing_lanes,
-            key=lambda lane: (
-                lane.interception_risk,
-                0.0 if 12.0 <= lane.distance_m <= 50.0 else 1.0,
-                -lane.distance_m,
-            ),
+            key=lambda lane: _gk_lane_score(lane, observation, team_instruction, dist_skill),
         )
-        power = min(0.9, max(0.3, best_lane.distance_m / 55.0))
+        raw_power = best_lane.distance_m / 58.0
+        power = min(0.60, max(0.28, raw_power)) if best_lane.distance_m <= 26.0 else min(0.85, max(0.45, raw_power))
         return GoalkeeperAction(
             kind=GoalkeeperActionKind.DISTRIBUTION,
             target_position=best_lane.target_position,
@@ -365,6 +485,7 @@ class SimpleGoalkeeperPolicy:
         observation: AgentObservation,
         obs_ball: ObservedBall,
         penalty_box: PitchBox,
+        goal_area: PitchBox,
     ) -> bool:
         if obs_ball.is_stale or obs_ball.possession_state not in {
             BallPossessionState.FREE,
@@ -378,4 +499,7 @@ class SimpleGoalkeeperPolicy:
             (distance_2d(opp.position, obs_ball.position) for opp in observation.opponents),
             default=99.0,
         )
-        return min_opp > gk_dist + 1.0
+        if goal_area.contains(obs_ball.position):
+            return min_opp > gk_dist + 0.3
+        margin = 1.2 - 0.6 * self._sweeper_tendency()
+        return min_opp > gk_dist + margin

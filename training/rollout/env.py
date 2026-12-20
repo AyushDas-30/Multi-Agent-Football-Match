@@ -18,7 +18,7 @@ from player_model.behaviour.schemas import PlayerBehaviouralProfile
 from player_model.embeddings.conditioning import extract_conditioning_vector
 from player_model.profiles.schemas import PlayerProfile
 from simulation.actions.schemas import Action
-from simulation.config import SimulationConfig
+from simulation.config import SimulationConfig, make_simulation_config_for_version
 from simulation.engine import SimulationEngine
 from simulation.events.schemas import MatchEvent
 from simulation.pitch import Pitch
@@ -109,7 +109,9 @@ class FootballMultiAgentEnv:
         away_team_id: str = "away",
     ) -> None:
         self.config = config or MultiAgentEnvConfig()
-        base_sim = sim_config or SimulationConfig()
+        base_sim = sim_config or make_simulation_config_for_version(
+            self.config.physics_config_version, seed=self.config.seed
+        )
         self.sim_config = base_sim.model_copy(
             update={
                 "seed": self.config.seed,

@@ -271,3 +271,27 @@ def build_match_analytics_report(
         ),
         decision_log_count=len(events),
     )
+
+
+def build_match_analytics_from_replay(
+    replay,
+    *,
+    xg_model: LogisticXGModel | None = None,
+    player_names: Mapping[str, str] | None = None,
+    sample_confidence_by_player: Mapping[str, float] | None = None,
+) -> MatchAnalyticsReport:
+    """Reconstruct full-match positions from replay so heatmaps/shots survive buffer rollover (Backlog item 1)."""
+    from visualization.replay.playback import build_replay_trace
+
+    pitch = Pitch(config=replay.metadata.config.pitch)
+    frames = build_replay_trace(replay)
+    full_snapshots = tuple(frame.world for frame in frames)
+    return build_match_analytics_report(
+        replay.final_world,
+        replay.events,
+        full_snapshots,
+        pitch=pitch,
+        player_names=player_names,
+        xg_model=xg_model,
+        sample_confidence_by_player=sample_confidence_by_player,
+    )

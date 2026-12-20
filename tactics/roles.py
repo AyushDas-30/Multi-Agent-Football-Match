@@ -146,26 +146,38 @@ def _phase_shifted_anchor(
         world.ball.position, attacks_positive_x, pitch.length_m, pitch.width_m
     )
     if slot.role == PlayerRole.GK:
-        att_pos = Position2D(x=min(6.0, base_x + ball_att.x * 0.03), y=base_y)
+        gk_x = base_x + ball_att.x * 0.08 + (defensive_line - 0.5) * 6.0
+        gk_cap = max(2.2, min(13.5, ball_att.x * 0.22))
+        att_pos = Position2D(x=min(gk_cap, max(1.8, gk_x)), y=base_y)
         return attacking_frame_to_world(att_pos, attacks_positive_x, pitch.length_m, pitch.width_m)
 
     line_shift = (defensive_line - 0.5) * 20.0
     possession_shift = 8.0 if team_in_possession else -4.0
+    recovery_shift = 0.0
     profile_shift = 0.0
     if world.play_phase != MatchPlayPhase.LIVE:
         possession_shift = 0.0
-    elif conditioning is not None:
-        profile_shift = (
-            (conditioning.progression_involvement - 0.5) * 6.0
-            if team_in_possession
-            else -(conditioning.defensive_awareness - 0.5) * 4.0
-        )
+    else:
+        if not team_in_possession and ball_att.x < pitch.halfway_x * 0.85:
+            recovery_shift = -3.5
+        if conditioning is not None:
+            profile_shift = (
+                (conditioning.progression_involvement - 0.5) * 6.0
+                if team_in_possession
+                else -(conditioning.defensive_awareness - 0.5) * 4.0
+            )
     ball_shift = (ball_att.x - pitch.halfway_x) * 0.45
     compact_x = pitch.halfway_x + (base_x - pitch.halfway_x) * (
         1.15 - 0.35 * defensive_compactness
     )
-    target_x = compact_x + line_shift + ball_shift + possession_shift + profile_shift
+    target_x = compact_x + line_shift + ball_shift + possession_shift + recovery_shift + profile_shift
+    # Keep outfield defensive block ahead of the goalkeeper line when the ball enters our half.
+    if not team_in_possession and world.play_phase == MatchPlayPhase.LIVE:
+        min_block_x = max(5.5, min(10.0, ball_att.x * 0.40))
+        target_x = max(min_block_x, target_x)
     width_scale = 0.65 + 0.55 * attacking_width
+    if not team_in_possession and world.play_phase == MatchPlayPhase.LIVE:
+        width_scale *= 1.0 - 0.22 * defensive_compactness
     target_y = (pitch.width_m / 2.0) + (base_y - pitch.width_m / 2.0) * width_scale
 
     world_pos = attacking_frame_to_world(

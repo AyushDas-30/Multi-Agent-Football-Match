@@ -7,6 +7,7 @@ from simulation.actions import (
     ActionType,
     DribbleAction,
     GoalkeeperAction,
+    HoldAction,
     InterceptAction,
     MoveAction,
     PassAction,
@@ -63,7 +64,23 @@ def test_twenty_two_baseline_agents_observe_and_decide_valid_kickoff_actions() -
 
     assert isinstance(proposed["home_00"], GoalkeeperAction)
     assert isinstance(proposed["away_00"], GoalkeeperAction)
-    assert isinstance(proposed["home_09"], PassAction)
+    # Taker initially facing east turns toward own half to spot teammates (Step 67), or passes if visible.
+    assert isinstance(proposed["home_09"], (HoldAction, PassAction))
+    if isinstance(proposed["home_09"], HoldAction):
+        turned_world = world.model_copy(
+            update={
+                "players": tuple(
+                    p.model_copy(update={"facing_angle": proposed["home_09"].facing_direction})
+                    if p.player_id == "home_09"
+                    else p
+                    for p in world.players
+                )
+            }
+        )
+        taker_obs = agents["home_09"].observe(turned_world)
+        follow_up = agents["home_09"].decide(taker_obs, home_instr)
+        assert isinstance(follow_up, PassAction)
+        assert follow_up.target_player_id is not None
 
     validation = validate_actions(proposed, world, pitch, config.physics)
     assert validation.rejected_events == ()

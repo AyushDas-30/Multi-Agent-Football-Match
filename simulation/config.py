@@ -103,6 +103,25 @@ class PhysicsConfig(BaseModel):
     default_player_constraints: MovementConstraints = Field(
         default_factory=MovementConstraints
     )
+    # Versioned v2 physics flags (default False preserves 1.0.0 replay hashes).
+    ball_substeps: int = Field(default=1, ge=1, le=8)
+    use_controlled_touches: bool = False
+    use_led_pass_targeting: bool = False
+    use_arrival_speed_passes: bool = False
+    use_first_touch_error: bool = False
+    use_free_kick_setback: bool = False
+    first_touch_default_skill: FiniteFloat = Field(default=0.70, ge=0.0, le=1.0)
+    pass_desired_arrival_speed_mps: FiniteFloat = Field(default=4.5, ge=0.0, le=15.0)
+    pass_through_lead_s: FiniteFloat = Field(default=0.25, ge=0.0, le=1.5)
+    controlled_touch_max_turn_rad: FiniteFloat = Field(default=0.75, gt=0.0, le=3.15)
+
+    # Versioned v2.1 gameplay/ball calibration flags (defaults keep 1.0.0 / 2.0.0 hashes intact).
+    ball_air_drag_quadratic_per_m: FiniteFloat = Field(default=0.0, ge=0.0)
+    ball_air_drag_vertical_enabled: bool = False
+    ball_bounce_horizontal_damping: FiniteFloat = Field(default=1.0, gt=0.0, le=1.0)
+    use_calibrated_bounce_friction: bool = False
+    settle_in_flight_ball_to_free: bool = False
+    auto_cancel_chase_on_possession: bool = False
 
     @model_validator(mode="after")
     def _validate_speed_ranges(self) -> "PhysicsConfig":
@@ -198,6 +217,85 @@ class SimulationConfig(BaseModel):
             missing_names = ", ".join(sorted(item.value for item in missing))
             raise ValueError(f"action_timings missing entries for: {missing_names}")
         return self
+
+
+PHYSICS_VERSION_V1 = "1.0.0"
+PHYSICS_VERSION_V2 = "2.0.0"
+PHYSICS_VERSION_V2_1 = "2.1.0"
+
+
+def v2_1_action_timings() -> dict[ActionType, ActionTimingConfig]:
+    """Return action timings with continuous zero-recovery interception (Step 67)."""
+    timings = default_action_timings()
+    timings[ActionType.INTERCEPT] = ActionTimingConfig(
+        preparation_ticks=0, execution_ticks=1, recovery_ticks=0
+    )
+    return timings
+
+
+def make_v2_physics_config(**overrides: object) -> PhysicsConfig:
+    """Return PhysicsConfig with Step 47 improved ball, touch, pass, and free-kick physics."""
+    defaults: dict[str, object] = {
+        "ball_substeps": 2,
+        "use_controlled_touches": True,
+        "use_led_pass_targeting": True,
+        "use_arrival_speed_passes": True,
+        "use_first_touch_error": True,
+        "use_free_kick_setback": True,
+    }
+    defaults.update(overrides)
+    return PhysicsConfig.model_validate(defaults)
+
+
+def make_v2_1_physics_config(**overrides: object) -> PhysicsConfig:
+    """Return PhysicsConfig with Step 67-68 calibrated ball drag, bounce, and possession settling.
+
+    Quadratic drag k_q = 0.010 m^-1 matches a FIFA Size-5 ball (m=0.43 kg, r=0.11 m,
+    rho=1.225 kg/m^3, Cd~0.19) with normal dry-turf rolling friction (2.8 m/s^2).
+    """
+    defaults: dict[str, object] = {
+        "ball_substeps": 2,
+        "use_controlled_touches": True,
+        "use_led_pass_targeting": True,
+        "use_arrival_speed_passes": True,
+        "use_first_touch_error": True,
+        "use_free_kick_setback": True,
+        "ball_ground_friction_mps2": 2.8,
+        "ball_air_drag_per_s": 0.0,
+        "ball_air_drag_quadratic_per_m": 0.010,
+        "ball_air_drag_vertical_enabled": True,
+        "bounce_coefficient": 0.45,
+        "ball_bounce_horizontal_damping": 0.85,
+        "use_calibrated_bounce_friction": True,
+        "settle_in_flight_ball_to_free": True,
+        "auto_cancel_chase_on_possession": True,
+    }
+    defaults.update(overrides)
+    return PhysicsConfig.model_validate(defaults)
+
+
+def make_simulation_config_for_version(
+    version: str = PHYSICS_VERSION_V2,
+    *,
+    seed: int = 42,
+) -> SimulationConfig:
+    """Construct a versioned SimulationConfig; '1.0.0' and '2.0.0' stay immutable for old replays."""
+    if version == PHYSICS_VERSION_V1:
+        return SimulationConfig(seed=seed, physics_config_version=PHYSICS_VERSION_V1)
+    if version == PHYSICS_VERSION_V2:
+        return SimulationConfig(
+            seed=seed,
+            physics_config_version=PHYSICS_VERSION_V2,
+            physics=make_v2_physics_config(),
+        )
+    if version == PHYSICS_VERSION_V2_1:
+        return SimulationConfig(
+            seed=seed,
+            physics_config_version=PHYSICS_VERSION_V2_1,
+            physics=make_v2_1_physics_config(),
+            action_timings=v2_1_action_timings(),
+        )
+    raise ValueError(f"Unsupported physics_config_version: {version!r}")
 
 
 def load_simulation_config(config_path: Path | str) -> SimulationConfig:

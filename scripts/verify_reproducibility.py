@@ -10,8 +10,17 @@ import sys
 from typing import Any
 
 _ROOT = Path(__file__).resolve().parents[1]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
+
+
+def _default_root() -> Path:
+    if (_ROOT / "configs" / "simulation_default.yaml").is_file():
+        if str(_ROOT) not in sys.path:
+            sys.path.insert(0, str(_ROOT))
+        return _ROOT
+    return Path.cwd()
+
+
+_default_root()
 
 from simulation.config import SimulationConfig, load_simulation_config
 from simulation.replay.player import replay_recorded_match
@@ -94,10 +103,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify project reproducibility checks (§24.2).")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--ticks", type=int, default=60)
+    parser.add_argument("--root", default=None, help="Optional project root directory.")
     parser.add_argument("--json-out", default=None, help="Optional JSON manifest output path.")
     args = parser.parse_args(argv)
 
-    manifest = run_reproducibility_check(seed=args.seed, ticks=args.ticks)
+    root = Path(args.root) if args.root else _default_root()
+    manifest = run_reproducibility_check(root=root, seed=args.seed, ticks=args.ticks)
     text = json.dumps(manifest, indent=2)
     if args.json_out:
         out = Path(args.json_out)

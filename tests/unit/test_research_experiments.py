@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from player_model.behaviour import build_behavioural_dataset, split_behaviour_by_matches
 from player_model.behaviour.schemas import BehaviouralConfig
 from player_model.profiles.generator import generate_player_profiles
@@ -86,7 +88,7 @@ def test_run_full_e1_to_e8_suite_and_markdown_report(tmp_path: Path) -> None:
 def test_real_bundesliga_experiments_cli_subset(tmp_path: Path, capsys) -> None:
     beh_path = Path("data/processed/behaviour/statsbomb_9_281/behaviour_dataset.json.gz")
     if not beh_path.exists():
-        return
+        pytest.skip("Local StatsBomb behaviour dataset not present on disk.")
 
     res_dir = tmp_path / "res"
     rep_dir = tmp_path / "rep"

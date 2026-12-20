@@ -11,6 +11,8 @@ import uuid
 
 from backend.api.schemas.api_models import (
     LineupPreviewPlayer,
+    ManualSubstitutionRequest,
+    ManualSubstitutionResponse,
     MatchCreateRequest,
     MatchPreviewRequest,
     MatchPreviewResponse,
@@ -19,6 +21,7 @@ from backend.api.schemas.api_models import (
     MatchStatus,
     MatchStreamMessage,
     PlayerMatchStatsSummary,
+    PlayerSlotSelection,
     PlayerSummary,
     PolicyChoice,
     TeamLineupSelection,
@@ -26,7 +29,12 @@ from backend.api.schemas.api_models import (
 )
 from backend.services.catalog_service import CatalogService
 from player_model.profiles.schemas import PlayerProfile
-from simulation.config import PhysicsConfig, SimulationConfig
+from simulation.config import (
+    PHYSICS_VERSION_V2,
+    PhysicsConfig,
+    SimulationConfig,
+    make_simulation_config_for_version,
+)
 from simulation.coordinates import TeamSide, team_attacks_positive_x
 from simulation.events.schemas import EventOutcome, MatchEvent, MatchEventType
 from simulation.pitch import Pitch
@@ -37,7 +45,7 @@ from simulation.replay.period_transition import (
     prepare_second_half_world,
 )
 from simulation.replay.recorder import ReplayRecorder
-from simulation.replay.schemas import MatchReplay, ReproducibilityMetadata
+from simulation.replay.schemas import ManualSubstitutionInput, MatchReplay, ReproducibilityMetadata
 from simulation.world_state import (
     MatchPeriod,
     MatchPlayPhase,
@@ -114,6 +122,163 @@ def _auto_pick_starting_eleven(
     ]
 
 
+def _resolve_manual_side(
+    lineup: TeamLineupSelection,
+    catalog: CatalogService,
+    pitch: Pitch,
+    side: TeamSide,
+    default_competition: str | None,
+    default_season: str | None,
+    display_name: str,
+) -> tuple[list[PlayerState], list[PlayerState], dict[str, str], list[str], dict[str, PlayerProfile]]:
+    """Resolve a user-built mixed-club XI independently of source club membership (Step 34)."""
+    side_label = "Home" if side == TeamSide.HOME else "Away"
+    template = get_formation_template(lineup.formation)
+    facing = 0.0 if team_attacks_positive_x(side, True) else math.pi
+    errors: list[str] = []
+    profiles: dict[str, PlayerProfile] = {}
+    names: dict[str, str] = {}
+
+    if lineup.slots:
+        ordered_slots = sorted(
+            enumerate(lineup.slots),
+            key=lambda pair: (pair[1].slot_index if pair[1].slot_index is not None else pair[0], pair[0]),
+        )
+        starter_refs = [ref for _, ref in ordered_slots]
+    else:
+        starter_refs = [
+            PlayerSlotSelection(
+                slot_index=idx,
+                player_id=pid,
+                competition=default_competition,
+                season=default_season,
+            )
+            for idx, pid in enumerate(lineup.player_ids)
+        ]
+
+    if lineup.substitutes:
+        sub_refs = list(lineup.substitutes)
+    else:
+        sub_refs = [
+            PlayerSlotSelection(
+                player_id=pid,
+                competition=default_competition,
+                season=default_season,
+            )
+            for pid in lineup.substitute_ids
+        ]
+
+    if len(starter_refs) != 11:
+        errors.append(
+            f"{side_label} side '{display_name}' requires 11 starters (got {len(starter_refs)})."
+        )
+
+    seen_starter_internals: set[str] = set()
+    starters: list[PlayerState] = []
+    gk_count = 0
+    for idx, ref in enumerate(starter_refs[:11]):
+        slot = template.slots[idx]
+        slot_label = f"{side_label} slot {ref.slot_index if ref.slot_index is not None else idx}"
+        info = catalog.get_player_summary(
+            ref.player_id,
+            team_id=ref.source_team_id,
+            competition=ref.competition,
+            season=ref.season,
+            provider=ref.provider,
+        )
+        if info is None:
+            errors.append(f"{slot_label}: unknown player ID {ref.player_id!r}.")
+            info = _make_reserve_summary(lineup.team_id, display_name, idx, slot.role)
+        else:
+            internal = catalog.resolve_player_id(info.player_id, provider=ref.provider)
+            if internal in seen_starter_internals:
+                errors.append(f"{slot_label}: duplicate player identity {info.player_name} ({internal}).")
+            seen_starter_internals.add(internal)
+            prof = catalog.get_profile(
+                ref.player_id,
+                team_id=ref.source_team_id,
+                competition=ref.competition,
+                season=ref.season,
+                provider=ref.provider,
+            )
+            if prof is not None:
+                profiles[info.player_id] = prof
+        if info.canonical_role == PlayerRole.GK:
+            gk_count += 1
+        if idx == 0 and info.canonical_role != PlayerRole.GK:
+            errors.append(
+                f"{slot_label}: requires a GK, but {info.player_name} is {info.canonical_role.value.upper()}."
+            )
+        elif idx > 0 and info.canonical_role == PlayerRole.GK:
+            errors.append(
+                f"{slot_label}: outfield slot cannot use GK {info.player_name}."
+            )
+        pos = resolve_slot_position(slot, pitch, side, True)
+        starters.append(
+            PlayerState(
+                player_id=info.player_id,
+                team_id=lineup.team_id,
+                role=slot.role,
+                x=pos.x,
+                y=pos.y,
+                facing_angle=facing,
+                movement_constraints=MovementConstraints(),
+            )
+        )
+        names[info.player_id] = info.player_name
+
+    if len(starter_refs) == 11 and gk_count != 1:
+        errors.append(f"{side_label} side '{display_name}' requires exactly 1 GK (got {gk_count}).")
+
+    seen_sub_internals: set[str] = set()
+    bench: list[PlayerState] = []
+    for sub_idx, ref in enumerate(sub_refs):
+        sub_label = f"{side_label} substitute {sub_idx}"
+        info = catalog.get_player_summary(
+            ref.player_id,
+            team_id=ref.source_team_id,
+            competition=ref.competition,
+            season=ref.season,
+            provider=ref.provider,
+        )
+        if info is None:
+            errors.append(f"{sub_label}: unknown player ID {ref.player_id!r}.")
+            continue
+        internal = catalog.resolve_player_id(info.player_id, provider=ref.provider)
+        if internal in seen_starter_internals:
+            errors.append(f"{sub_label}: {info.player_name} ({internal}) is already in the Starting XI.")
+        elif internal in seen_sub_internals:
+            errors.append(f"{sub_label}: duplicate substitute identity {info.player_name} ({internal}).")
+        seen_sub_internals.add(internal)
+        prof = catalog.get_profile(
+            ref.player_id,
+            team_id=ref.source_team_id,
+            competition=ref.competition,
+            season=ref.season,
+            provider=ref.provider,
+        )
+        if prof is not None:
+            profiles[info.player_id] = prof
+        bench.append(
+            PlayerState(
+                player_id=info.player_id,
+                team_id=lineup.team_id,
+                role=info.canonical_role,
+                x=0.0,
+                y=0.0,
+                facing_angle=facing,
+                movement_constraints=MovementConstraints(),
+            )
+        )
+        names[info.player_id] = info.player_name
+
+    return starters, bench, names, errors, profiles
+
+
+def _is_manual_lineup(lineup: TeamLineupSelection, allow_mixed_clubs: bool) -> bool:
+    return bool(allow_mixed_clubs or lineup.manual_mode or lineup.slots or lineup.substitutes)
+
+
 def _build_slot_players(
     lineup: TeamLineupSelection,
     catalog: CatalogService,
@@ -121,6 +286,7 @@ def _build_slot_players(
     side: TeamSide,
     competition: str | None,
     season: str | None,
+    match_date: str | None = None,
 ) -> tuple[list[PlayerState], list[PlayerState], dict[str, str], list[str]]:
     template = get_formation_template(lineup.formation)
     team_name = catalog.resolve_team_name(lineup.team_id, competition=competition, season=season)
@@ -128,8 +294,15 @@ def _build_slot_players(
     if not roster:
         roster = catalog.list_team_players(lineup.team_id)
 
+    parsed_date = None
+    if match_date is not None:
+        from datetime import date as _date
+
+        parsed_date = _date.fromisoformat(match_date.strip())
+
     errors: list[str] = []
     summaries: list[PlayerSummary] = []
+    roster_map = {p.player_id: p for p in roster}
     if lineup.player_ids:
         if len(lineup.player_ids) != 11:
             errors.append(
@@ -137,10 +310,15 @@ def _build_slot_players(
             )
         if len(set(lineup.player_ids)) != len(lineup.player_ids):
             errors.append(f"Team {lineup.team_id!r} contains duplicate player IDs.")
-        roster_map = {p.player_id: p for p in roster}
         for idx, pid in enumerate(lineup.player_ids):
             slot = template.slots[idx] if idx < 11 else template.slots[-1]
-            info = roster_map.get(pid) or catalog.get_player_summary(pid, team_id=lineup.team_id)
+            info = roster_map.get(pid) or catalog.get_player_summary(
+                pid,
+                team_id=lineup.team_id,
+                competition=competition,
+                season=season,
+                on_date=parsed_date,
+            )
             if info is None:
                 errors.append(f"Unknown player_id {pid!r} for team {lineup.team_id!r}.")
                 info = _make_reserve_summary(lineup.team_id, team_name, idx, slot.role)
@@ -156,7 +334,22 @@ def _build_slot_players(
                 )
             summaries.append(info)
     else:
-        summaries = _auto_pick_starting_eleven(roster, lineup.team_id, team_name, lineup.formation)
+        pick_pool = roster
+        if parsed_date is not None and competition is not None and season is not None:
+            eligible_pool = [
+                p
+                for p in roster
+                if not catalog.registrations.player_ineligibility_reasons(
+                    catalog.resolve_player_id(p.player_id),
+                    catalog.registry.resolve_by_any_id(lineup.team_id, entity_type="club") or lineup.team_id,
+                    competition,
+                    season,
+                    parsed_date,
+                )
+            ]
+            if len(eligible_pool) >= 11:
+                pick_pool = tuple(eligible_pool)
+        summaries = _auto_pick_starting_eleven(pick_pool, lineup.team_id, team_name, lineup.formation)
 
     facing = 0.0 if team_attacks_positive_x(side, True) else math.pi
     starters: list[PlayerState] = []
@@ -178,21 +371,84 @@ def _build_slot_players(
 
     starter_ids = {s.player_id for s in starters}
     bench: list[PlayerState] = []
-    for sub in roster:
-        if sub.player_id in starter_ids or len(bench) >= 7:
-            continue
-        bench.append(
-            PlayerState(
-                player_id=sub.player_id,
-                team_id=lineup.team_id,
-                role=sub.canonical_role,
-                x=0.0,
-                y=0.0,
-                facing_angle=facing,
-                movement_constraints=MovementConstraints(),
+    if lineup.substitute_ids:
+        if len(set(lineup.substitute_ids)) != len(lineup.substitute_ids):
+            errors.append(f"Team {lineup.team_id!r} contains duplicate substitute IDs.")
+        overlap_subs = sorted(starter_ids & set(lineup.substitute_ids))
+        if overlap_subs:
+            errors.append(
+                f"Team {lineup.team_id!r} lists player(s) as both starter and substitute: {', '.join(overlap_subs)}."
             )
+        for sub_idx, pid in enumerate(lineup.substitute_ids):
+            info = roster_map.get(pid) or catalog.get_player_summary(
+                pid,
+                team_id=lineup.team_id,
+                competition=competition,
+                season=season,
+                on_date=parsed_date,
+            )
+            if info is None:
+                errors.append(f"Unknown substitute {pid!r} for team {lineup.team_id!r}.")
+                info = _make_reserve_summary(lineup.team_id, team_name, 11 + sub_idx, PlayerRole.CM)
+            elif info.team_id != lineup.team_id:
+                errors.append(
+                    f"Substitute {pid!r} belongs to team {info.team_id!r}, not {lineup.team_id!r}."
+                )
+            bench.append(
+                PlayerState(
+                    player_id=info.player_id,
+                    team_id=lineup.team_id,
+                    role=info.canonical_role,
+                    x=0.0,
+                    y=0.0,
+                    facing_angle=facing,
+                    movement_constraints=MovementConstraints(),
+                )
+            )
+            names[info.player_id] = info.player_name
+    else:
+        for sub in roster:
+            if sub.player_id in starter_ids or len(bench) >= 7:
+                continue
+            if parsed_date is not None and competition is not None and season is not None:
+                if catalog.registrations.player_ineligibility_reasons(
+                    catalog.resolve_player_id(sub.player_id),
+                    catalog.registry.resolve_by_any_id(lineup.team_id, entity_type="club") or lineup.team_id,
+                    competition,
+                    season,
+                    parsed_date,
+                ):
+                    continue
+            bench.append(
+                PlayerState(
+                    player_id=sub.player_id,
+                    team_id=lineup.team_id,
+                    role=sub.canonical_role,
+                    x=0.0,
+                    y=0.0,
+                    facing_angle=facing,
+                    movement_constraints=MovementConstraints(),
+                )
+            )
+            names[sub.player_id] = sub.player_name
+
+    if parsed_date is not None and competition is not None and season is not None:
+        internal_team = (
+            catalog.registry.resolve_by_any_id(lineup.team_id, entity_type="club") or lineup.team_id
         )
-        names[sub.player_id] = sub.player_name
+        raw_starters = [catalog.resolve_player_id(p.player_id) for p in starters]
+        raw_subs = [catalog.resolve_player_id(p.player_id) for p in bench]
+        report = catalog.registrations.validate_match_selection(
+            internal_team,
+            competition,
+            season,
+            parsed_date,
+            starters=raw_starters,
+            substitutes=raw_subs,
+        )
+        for msg in report.errors:
+            if msg not in errors:
+                errors.append(msg)
     return starters, bench, names, errors
 
 
@@ -240,6 +496,28 @@ def _create_bench_agents(
     return out
 
 
+DEFAULT_SUBSCRIBER_QUEUE_MAXSIZE = 64
+
+
+def _enqueue_with_snapshot_recovery(queue: object, msg: MatchStreamMessage) -> None:
+    """Bound subscriber memory and replace overflows with a snapshot-recovery sentinel (None)."""
+    if hasattr(queue, "full") and queue.full():  # type: ignore[attr-defined]
+        while not queue.empty():  # type: ignore[attr-defined]
+            try:
+                queue.get_nowait()  # type: ignore[attr-defined]
+            except Exception:
+                break
+        try:
+            queue.put_nowait(None)  # type: ignore[attr-defined]
+        except Exception:
+            return
+        return
+    try:
+        queue.put_nowait(msg)  # type: ignore[attr-defined]
+    except Exception:
+        return
+
+
 @dataclass
 class _TeamCounters:
     passes_attempted: int = 0
@@ -284,6 +562,8 @@ class MatchSession:
     use_controllers: bool
     home_tactics: TeamInstruction
     away_tactics: TeamInstruction
+    competition: str | None = None
+    season: str | None = None
     status: MatchStatus = MatchStatus.READY
     speed: float = 1.0
     sequence_number: int = 0
@@ -291,6 +571,9 @@ class MatchSession:
     stream_history: list[MatchStreamMessage] = field(default_factory=list)
     team_counters: dict[str, _TeamCounters] = field(default_factory=dict)
     player_counters: dict[str, _PlayerCounters] = field(default_factory=dict)
+    pending_manual_subs: list[ManualSubstitutionInput] = field(default_factory=list)
+    pending_pre_events: list[MatchEvent] = field(default_factory=list)
+    subscribers: list[object] = field(default_factory=list)
     lock: threading.RLock = field(default_factory=threading.RLock)
     stop_event: threading.Event = field(default_factory=threading.Event)
     worker: threading.Thread | None = None
@@ -407,6 +690,7 @@ class MatchSession:
         return MatchStateResponse(
             match_id=self.match_id,
             seed=self.seed,
+            physics_config_version=self.metadata.physics_config_version,
             status=self.status,
             tick=world.tick,
             sequence_number=self.sequence_number,
@@ -442,25 +726,79 @@ class MatchSessionManager:
         self._order: list[str] = []
         self._global_lock = threading.RLock()
 
+    def _resolve_side(
+        self,
+        lineup: TeamLineupSelection,
+        pitch: Pitch,
+        side: TeamSide,
+        req_comp: str | None,
+        req_season: str | None,
+        match_date: str | None,
+        allow_mixed_clubs: bool,
+        display_name: str,
+    ) -> tuple[list[PlayerState], list[PlayerState], dict[str, str], list[str], dict[str, PlayerProfile]]:
+        if _is_manual_lineup(lineup, allow_mixed_clubs):
+            return _resolve_manual_side(
+                lineup, self.catalog, pitch, side, req_comp, req_season, display_name
+            )
+        starters, bench, names, errs = _build_slot_players(
+            lineup, self.catalog, pitch, side, req_comp, req_season, match_date=match_date
+        )
+        profs = self.catalog.profiles_for_ids(
+            [p.player_id for p in starters + bench],
+            team_id=lineup.team_id,
+            competition=req_comp,
+            season=req_season,
+        )
+        return starters, bench, names, errs, profs
+
     def preview_match(self, req: MatchPreviewRequest) -> MatchPreviewResponse:
         """Validate team/XI/formation selections and return projected kickoff coordinates."""
         pitch = Pitch()
         errors: list[str] = []
+        home_display = (
+            req.home_name
+            or req.home.team_name
+            or self.catalog.resolve_team_name(req.home.team_id, req.competition, req.season)
+        )
+        away_display = (
+            req.away_name
+            or req.away.team_name
+            or self.catalog.resolve_team_name(req.away.team_id, req.competition, req.season)
+        )
         if req.home.team_id == req.away.team_id:
             errors.append("Home and away teams must be distinct.")
 
-        home_starters, _, home_names, h_errs = _build_slot_players(
-            req.home, self.catalog, pitch, TeamSide.HOME, req.competition, req.season
+        home_starters, home_bench, home_names, h_errs, _ = self._resolve_side(
+            req.home,
+            pitch,
+            TeamSide.HOME,
+            req.competition,
+            req.season,
+            req.match_date,
+            req.allow_mixed_clubs,
+            home_display,
         )
-        away_starters, _, away_names, a_errs = _build_slot_players(
-            req.away, self.catalog, pitch, TeamSide.AWAY, req.competition, req.season
+        away_starters, away_bench, away_names, a_errs, _ = self._resolve_side(
+            req.away,
+            pitch,
+            TeamSide.AWAY,
+            req.competition,
+            req.season,
+            req.match_date,
+            req.allow_mixed_clubs,
+            away_display,
         )
         errors.extend(h_errs)
         errors.extend(a_errs)
 
-        home_ids = {p.player_id for p in home_starters}
-        away_ids = {p.player_id for p in away_starters}
-        overlap = sorted(home_ids & away_ids)
+        home_internals = {
+            self.catalog.resolve_player_id(p.player_id) for p in home_starters + home_bench
+        }
+        away_internals = {
+            self.catalog.resolve_player_id(p.player_id) for p in away_starters + away_bench
+        }
+        overlap = sorted(home_internals & away_internals)
         if overlap:
             errors.append(f"Players cannot appear on both teams: {', '.join(overlap)}.")
 
@@ -491,8 +829,8 @@ class MatchSessionManager:
         return MatchPreviewResponse(
             valid=not errors,
             errors=tuple(errors),
-            home_team_name=self.catalog.resolve_team_name(req.home.team_id, req.competition, req.season),
-            away_team_name=self.catalog.resolve_team_name(req.away.team_id, req.competition, req.season),
+            home_team_name=home_display,
+            away_team_name=away_display,
             home_slots=home_slots,
             away_slots=away_slots,
         )
@@ -503,6 +841,10 @@ class MatchSessionManager:
             MatchPreviewRequest(
                 competition=req.competition,
                 season=req.season,
+                match_date=req.match_date,
+                home_name=req.home_name,
+                away_name=req.away_name,
+                allow_mixed_clubs=req.allow_mixed_clubs,
                 home=req.home,
                 away=req.away,
                 home_tactics=req.home_tactics,
@@ -514,13 +856,28 @@ class MatchSessionManager:
 
         from simulation.engine import SimulationEngine
 
-        config = SimulationConfig(seed=req.seed)
+        phys_version = req.physics_config_version or PHYSICS_VERSION_V2
+        config = make_simulation_config_for_version(phys_version, seed=req.seed)
         pitch = Pitch(config=config.pitch)
-        home_s, home_b, h_names, _ = _build_slot_players(
-            req.home, self.catalog, pitch, TeamSide.HOME, req.competition, req.season
+        home_s, home_b, h_names, _, home_profiles = self._resolve_side(
+            req.home,
+            pitch,
+            TeamSide.HOME,
+            req.competition,
+            req.season,
+            req.match_date,
+            req.allow_mixed_clubs,
+            preview.home_team_name,
         )
-        away_s, away_b, a_names, _ = _build_slot_players(
-            req.away, self.catalog, pitch, TeamSide.AWAY, req.competition, req.season
+        away_s, away_b, a_names, _, away_profiles = self._resolve_side(
+            req.away,
+            pitch,
+            TeamSide.AWAY,
+            req.competition,
+            req.season,
+            req.match_date,
+            req.allow_mixed_clubs,
+            preview.away_team_name,
         )
         all_starters = tuple(home_s + away_s)
         taker = pick_kickoff_taker(all_starters, req.home.team_id, pitch)
@@ -545,8 +902,7 @@ class MatchSessionManager:
             }
         )
 
-        all_ids = [p.player_id for p in placed] + [p.player_id for p in home_b + away_b]
-        profiles = self.catalog.profiles_for_ids(all_ids)
+        profiles = {**home_profiles, **away_profiles}
         agents = _build_agents_map(placed, pitch, config.physics, req.policy_variant, profiles)
         bench_agents = _create_bench_agents(
             home_b + away_b, pitch, config.physics, req.policy_variant, profiles
@@ -561,8 +917,8 @@ class MatchSessionManager:
                 pitch=pitch,
                 home_instruction=home_inst,
                 away_instruction=away_inst,
-                home_profiles=profiles,
-                away_profiles=profiles,
+                home_profiles=home_profiles,
+                away_profiles=away_profiles,
             )
             if req.use_tactical_controllers
             else None
@@ -576,6 +932,15 @@ class MatchSessionManager:
             team_instructions={req.home.team_id: home_inst, req.away.team_id: away_inst},
             bench_agents=bench_agents or None,
         )
+        profile_versions = {
+            pid: f"{prof.season}:{prof.profile_version}:{prof.transformation_version}"
+            for pid, prof in profiles.items()
+        }
+        dataset_prov = (
+            f"{req.competition or 'mixed'}:{req.season or 'mixed'}"
+            if profiles
+            else "synthetic_stage1_baseline"
+        )
         metadata = ReproducibilityMetadata(
             match_id=match_id,
             seed=req.seed,
@@ -585,11 +950,16 @@ class MatchSessionManager:
             dt_seconds=config.timing.dt_seconds,
             home_team_id=req.home.team_id,
             away_team_id=req.away.team_id,
+            home_team_name=preview.home_team_name,
+            away_team_name=preview.away_team_name,
             home_formation=req.home.formation,
             away_formation=req.away.formation,
             home_lineup=tuple(p.player_id for p in home_s),
             away_lineup=tuple(p.player_id for p in away_s),
+            player_profile_versions=profile_versions,
+            player_skills=dict(engine._player_skills),
             policy_versions={"variant": req.policy_variant.value},
+            dataset_provenance=dataset_prov,
             config=config,
         )
         recorder = ReplayRecorder(metadata=metadata, initial_world=initial_world, hash_interval_ticks=20)
@@ -611,6 +981,8 @@ class MatchSessionManager:
             use_controllers=req.use_tactical_controllers,
             home_tactics=home_inst,
             away_tactics=away_inst,
+            competition=req.competition,
+            season=req.season,
             team_counters={req.home.team_id: _TeamCounters(), req.away.team_id: _TeamCounters()},
         )
         session.stream_history.append(session.build_snapshot_message())
@@ -639,23 +1011,40 @@ class MatchSessionManager:
         with session.lock:
             return session.build_state_response()
 
-    def step_match(self, match_id: str, ticks: int = 1) -> MatchStateResponse:
-        """Advance match synchronously by up to `ticks` ticks."""
+    def step_match(
+        self, match_id: str, ticks: int = 1, *, client_initiated: bool = False
+    ) -> MatchStateResponse:
+        """Advance match synchronously by up to `ticks` ticks.
+
+        When `client_initiated=True` and the authoritative server worker is already
+        running, return the current state instead of double-advancing the match clock.
+        """
         session = self._require(match_id)
         with session.lock:
+            if (
+                client_initiated
+                and session.status == MatchStatus.RUNNING
+                and session.worker is not None
+                and session.worker.is_alive()
+                and threading.current_thread() is not session.worker
+            ):
+                return session.build_state_response()
             for _ in range(ticks):
                 world = session.engine.world  # type: ignore[attr-defined]
                 if world.play_phase == MatchPlayPhase.FULL_TIME or world.tick >= session.max_ticks:
                     session.status = MatchStatus.FULL_TIME
                     break
-                pre_events: tuple[MatchEvent, ...] = ()
+                pre_events: tuple[MatchEvent, ...] = tuple(session.pending_pre_events)
+                manual_subs: tuple[ManualSubstitutionInput, ...] = tuple(session.pending_manual_subs)
+                session.pending_pre_events.clear()
+                session.pending_manual_subs.clear()
                 second_half_started = False
                 if world.clock.period == MatchPeriod.HALF_TIME:
                     ht = prepare_second_half_world(
                         world, session.pitch, session.home_formation, session.away_formation
                     )
                     session.engine.apply_external_world_update(ht.world)  # type: ignore[attr-defined]
-                    pre_events = ht.events
+                    pre_events = pre_events + ht.events
                     second_half_started = True
                 step_tick = session.engine.world.tick  # type: ignore[attr-defined]
                 res = session.engine.step()  # type: ignore[attr-defined]
@@ -665,6 +1054,7 @@ class MatchSessionManager:
                     active_instructions=session.engine.active_instructions,  # type: ignore[attr-defined]
                     pre_step_events=pre_events,
                     second_half_started=second_half_started,
+                    manual_substitutions=manual_subs,
                 )
                 combined_events = pre_events + res.events
                 session.sequence_number += 1
@@ -684,7 +1074,37 @@ class MatchSessionManager:
                 session.stream_history.append(msg)
                 if len(session.stream_history) > 512:
                     session.stream_history = session.stream_history[-512:]
+                self._broadcast_locked(session, msg)
             return session.build_state_response()
+
+    def subscribe(self, match_id: str, queue: object) -> None:
+        """Register a listener queue (callable or (loop, asyncio.Queue)) for live pushes."""
+        session = self._require(match_id)
+        with session.lock:
+            if queue not in session.subscribers:
+                session.subscribers.append(queue)
+
+    def unsubscribe(self, match_id: str, queue: object) -> None:
+        session = self._sessions.get(match_id)
+        if session is None:
+            return
+        with session.lock:
+            if queue in session.subscribers:
+                session.subscribers.remove(queue)
+
+    def _broadcast_locked(self, session: MatchSession, msg: MatchStreamMessage) -> None:
+        dead: list[object] = []
+        for sub in session.subscribers:
+            try:
+                if callable(sub):
+                    sub(msg)
+                else:
+                    loop, q = sub  # type: ignore[misc]
+                    loop.call_soon_threadsafe(_enqueue_with_snapshot_recovery, q, msg)
+            except Exception:
+                dead.append(sub)
+        for item in dead:
+            session.subscribers.remove(item)
 
     def pause_match(self, match_id: str) -> MatchStateResponse:
         session = self._require(match_id)
@@ -694,6 +1114,7 @@ class MatchSessionManager:
         with session.lock:
             if session.status not in {MatchStatus.STOPPED, MatchStatus.FULL_TIME}:
                 session.status = MatchStatus.PAUSED
+            self._broadcast_locked(session, session.build_snapshot_message())
             return session.build_state_response()
 
     def resume_match(self, match_id: str) -> MatchStateResponse:
@@ -705,8 +1126,10 @@ class MatchSessionManager:
                 return session.build_state_response()
             session.stop_event.clear()
             session.status = MatchStatus.RUNNING
+            self._broadcast_locked(session, session.build_snapshot_message())
 
             def _run_loop() -> None:
+                next_tick_at = time.monotonic()
                 while not session.stop_event.is_set():
                     with session.lock:
                         if session.status != MatchStatus.RUNNING:
@@ -716,7 +1139,10 @@ class MatchSessionManager:
                         self.step_match(match_id, ticks=1)
                         if session.status == MatchStatus.FULL_TIME:
                             break
-                    time.sleep(max(0.004, dt / spd))
+                    now = time.monotonic()
+                    interval = max(0.004, dt / spd)
+                    next_tick_at = max(now, next_tick_at + interval)
+                    session.stop_event.wait(timeout=max(0.0, next_tick_at - now))
 
             session.worker = threading.Thread(target=_run_loop, daemon=True)
             session.worker.start()
@@ -729,6 +1155,7 @@ class MatchSessionManager:
             session.worker.join(timeout=1.0)
         with session.lock:
             session.status = MatchStatus.STOPPED
+            self._broadcast_locked(session, session.build_snapshot_message())
             return session.build_state_response()
 
     def set_speed(self, match_id: str, speed: float) -> MatchStateResponse:
@@ -737,6 +1164,7 @@ class MatchSessionManager:
         session = self._require(match_id)
         with session.lock:
             session.speed = float(speed)
+            self._broadcast_locked(session, session.build_snapshot_message())
             return session.build_state_response()
 
     def update_tactics(
@@ -770,6 +1198,32 @@ class MatchSessionManager:
                     )
             return session.build_state_response()
 
+    def apply_manual_substitution(
+        self, match_id: str, req: ManualSubstitutionRequest
+    ) -> ManualSubstitutionResponse:
+        """Apply a manual substitution and queue it to be recorded at the next ticked input."""
+        session = self._require(match_id)
+        with session.lock:
+            sub_res, err = session.engine.apply_manual_substitution(  # type: ignore[attr-defined]
+                req.team_id, req.player_out_id, req.player_in_id, reason=req.reason
+            )
+            if sub_res.substituted:
+                session.pending_manual_subs.append(
+                    ManualSubstitutionInput(
+                        team_id=req.team_id,
+                        player_out_id=req.player_out_id,
+                        player_in_id=req.player_in_id,
+                        reason=req.reason,
+                    )
+                )
+                session.pending_pre_events.extend(sub_res.events)
+            return ManualSubstitutionResponse(
+                accepted=sub_res.substituted,
+                tick=int(session.engine.world.tick),  # type: ignore[attr-defined]
+                reason=req.reason if sub_res.substituted else (err or "rejected"),
+                state=session.build_state_response(),
+            )
+
     def get_events(self, match_id: str) -> tuple[MatchEvent, ...]:
         session = self._require(match_id)
         with session.lock:
@@ -783,11 +1237,18 @@ class MatchSessionManager:
     def get_replay(self, match_id: str) -> MatchReplay:
         session = self._require(match_id)
         with session.lock:
-            return session.recorder.finalize(session.engine.world)  # type: ignore[attr-defined]
+            return session.recorder.finalize(  # type: ignore[attr-defined]
+                session.engine.world,  # type: ignore[attr-defined]
+                pending_substitutions=tuple(session.pending_manual_subs),
+                pending_events=tuple(session.pending_pre_events),
+            )
 
     def get_analytics(self, match_id: str):
-        """Compute §15 match analytics report (xG/xA, heatmaps, pass networks, ratings)."""
-        from analytics.reports.match_analytics import build_match_analytics_report
+        """Compute §15 match analytics report, reconstructing from full replay when buffer rolled over."""
+        from analytics.reports.match_analytics import (
+            build_match_analytics_from_replay,
+            build_match_analytics_report,
+        )
         from analytics.xg.model import load_or_fit_default_xg_model
 
         session = self._require(match_id)
@@ -797,20 +1258,48 @@ class MatchSessionManager:
                 pitch=session.pitch,
             )
         with session.lock:
-            snapshots = tuple(msg.world for msg in session.stream_history)
+            player_names = dict(session.player_names)
             confs = {
                 pid: float(prof.data_quality.sample_confidence)
-                for pid, prof in self.catalog.profiles_for_ids(session.player_names.keys()).items()
+                for pid, prof in self.catalog.profiles_for_ids(
+                    player_names.keys(),
+                    competition=session.competition,
+                    season=session.season,
+                ).items()
             }
-            return build_match_analytics_report(
-                session.engine.world,  # type: ignore[attr-defined]
-                tuple(session.events),
-                snapshots,
-                pitch=session.pitch,
-                player_names=session.player_names,
+            world = session.engine.world  # type: ignore[attr-defined]
+            pitch = session.pitch
+            needs_replay = world.tick + 1 > len(session.stream_history)
+            if needs_replay:
+                full_replay = session.recorder.finalize(  # type: ignore[attr-defined]
+                    world,
+                    pending_substitutions=tuple(session.pending_manual_subs),
+                    pending_events=tuple(session.pending_pre_events),
+                )
+                events_snapshot = ()
+                snapshots = ()
+            else:
+                full_replay = None
+                events_snapshot = tuple(session.events)
+                snapshots = tuple(msg.world for msg in session.stream_history)
+        # Run expensive replay reconstruction and analytics outside session.lock
+        # so active match progression is never blocked.
+        if needs_replay and full_replay is not None:
+            return build_match_analytics_from_replay(
+                full_replay,
                 xg_model=self._cached_xg_model,
+                player_names=player_names,
                 sample_confidence_by_player=confs,
             )
+        return build_match_analytics_report(
+            world,
+            events_snapshot,
+            snapshots,
+            pitch=pitch,
+            player_names=player_names,
+            xg_model=self._cached_xg_model,
+            sample_confidence_by_player=confs,
+        )
 
     def get_snapshot(self, match_id: str) -> MatchStreamMessage:
         session = self._require(match_id)
