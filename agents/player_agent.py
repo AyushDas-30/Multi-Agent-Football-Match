@@ -10,7 +10,9 @@ from agents.memory import ActionOutcomeSummary, AgentMemory
 from agents.observations import (
     AgentObservation,
     ObservationConfig,
+    TickSightingCache,
     build_agent_observation,
+    update_sightings_only,
 )
 from agents.policies.rl_policy import RLPolicy, RLSelectorFn
 from agents.policies.rule_based import RuleBasedPolicy
@@ -56,9 +58,16 @@ class PlayerAgent(BasePlayerAgent):
         self,
         world_state: WorldState,
         recent_events: tuple[MatchEvent, ...] = (),
+        *,
+        sighting_cache: TickSightingCache | None = None,
+        compute_passing_lanes: bool = True,
     ) -> AgentObservation:
         """Build a sight-filtered local observation from world_state."""
-        player = world_state.get_player(self.player_id)
+        player = (
+            sighting_cache.player_by_id.get(self.player_id)
+            if sighting_cache is not None
+            else world_state.get_player(self.player_id)
+        )
         if player is None:
             raise KeyError(f"Player {self.player_id!r} missing from WorldState.")
         return build_agent_observation(
@@ -68,7 +77,13 @@ class PlayerAgent(BasePlayerAgent):
             pitch=self.pitch,
             config=self.observation_config,
             recent_events=recent_events,
+            sighting_cache=sighting_cache,
+            compute_passing_lanes=compute_passing_lanes,
         )
+
+    def refresh_sightings(self, player: PlayerState, sighting_cache: TickSightingCache) -> None:
+        """Update bounded sighting memory on non-decision ticks without allocating an observation."""
+        update_sightings_only(player, sighting_cache, self.memory, self.observation_config)
 
     def decide(
         self, observation: AgentObservation, team_instruction: TeamInstruction

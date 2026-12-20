@@ -20,6 +20,10 @@ data = [
     "pandas>=2.2.0",
     "pyarrow>=18.0.0",
 ]
+football_data = [
+    "statsbombpy>=1.22.0",
+    "kloppy>=3.19.0",
+]
 dev = [
     "pytest>=8.0.0",
 ]

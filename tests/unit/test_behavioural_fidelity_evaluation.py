@@ -280,7 +280,7 @@ def test_real_bundesliga_evaluation_cli_end_to_end(tmp_path: Path, capsys) -> No
     beh_path = Path("data/processed/behaviour/statsbomb_9_281/behaviour_dataset.json.gz")
     ckpt_dir = Path("experiments/results/imitation_statsbomb_9_281")
     if not beh_path.exists() or not (ckpt_dir / "imitation_model.pt").exists():
-        return
+        pytest.skip("Local StatsBomb behaviour dataset or imitation checkpoint not present.")
 
     out_file = tmp_path / "fidelity_report.json"
     exit_code = main(

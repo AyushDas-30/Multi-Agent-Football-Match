@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from player_model.ingestion.schemas import DataProvenance, RawSeasonStatsRecord
+from player_model.profiles.schemas import RatingCategoryEvidence
 from simulation.coordinates import FiniteFloat
 from simulation.events.schemas import MatchEvent
 from simulation.player_state import PlayerRole
@@ -81,20 +82,93 @@ class PlayerSeasonSummary(BaseModel):
     raw_statistics: RawSeasonStatsRecord | None = None
 
 
+class ProviderMappingSummary(BaseModel):
+    """Cross-provider identifier link exposed in player detail responses (Step 27)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    provider: str = Field(min_length=1)
+    external_id: str = Field(min_length=1)
+    internal_id: str = Field(min_length=1)
+    season: str | None = None
+
+
+class ClubMembershipSummary(BaseModel):
+    """Dated club membership entry exposed in player detail responses (Step 27)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    internal_team_id: str = Field(min_length=1)
+    team_name: str = Field(min_length=1)
+    competition: str = Field(min_length=1)
+    season: str = Field(min_length=1)
+    valid_from: str | None = None
+    valid_to: str | None = None
+    membership_type: str = "permanent"
+    source_provider: str = "statsbomb"
+
+
 class PlayerDetailResponse(BaseModel):
     """Detailed player profile returned by GET /players/{player_id}."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     summary: PlayerSummary
+    internal_player_id: str | None = None
     technical: dict[str, FiniteFloat | None] = Field(default_factory=dict)
     physical: dict[str, FiniteFloat | None] = Field(default_factory=dict)
     tactical: dict[str, FiniteFloat | None] = Field(default_factory=dict)
     behaviour: dict[str, FiniteFloat | None] = Field(default_factory=dict)
+    defensive: dict[str, FiniteFloat | None] = Field(default_factory=dict)
+    mental: dict[str, FiniteFloat | None] = Field(default_factory=dict)
+    goalkeeping: dict[str, FiniteFloat | None] = Field(default_factory=dict)
     attributes: dict[str, FiniteFloat] = Field(default_factory=dict)
+    rating_evidence: dict[str, RatingCategoryEvidence] = Field(default_factory=dict)
+    is_estimated_profile: bool = False
     missing_fields: tuple[str, ...] = ()
     proxy_fields: tuple[str, ...] = ()
+    provider_mappings: tuple[ProviderMappingSummary, ...] = ()
+    memberships: tuple[ClubMembershipSummary, ...] = ()
     data_provenance: DataProvenance | None = None
+    from_cache: bool = False
+    unavailable_fields: tuple[str, ...] = ()
+    offline_limited_coverage: bool = False
+
+
+class GlobalPlayerSearchItem(BaseModel):
+    """Lightweight global search hit distinguishing namesakes across clubs & seasons (Step 31)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    player_id: str = Field(min_length=1)
+    internal_player_id: str = Field(min_length=1)
+    player_name: str = Field(min_length=1)
+    team_id: str = Field(min_length=1)
+    team_name: str = Field(min_length=1)
+    competition: str = Field(min_length=1)
+    season: str = Field(min_length=1)
+    position: str = Field(min_length=1)
+    canonical_role: PlayerRole
+    minutes_played: FiniteFloat = Field(ge=0.0)
+    sample_confidence: FiniteFloat = Field(ge=0.0, le=1.0)
+    is_baseline: bool = False
+    profile_loaded: bool = False
+    is_estimated_profile: bool = False
+    source_provider: str = "local"
+
+
+class GlobalPlayerSearchResponse(BaseModel):
+    """Result envelope for GET /players/search with offline coverage indicator (Steps 31-32)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    query: str = ""
+    results: tuple[GlobalPlayerSearchItem, ...] = ()
+    total_matches: int = Field(default=0, ge=0)
+    offline_mode: bool = False
+    limited_coverage: bool = False
+    coverage_note: str | None = None
+    sources_checked: tuple[str, ...] = ()
 
 
 class CompetitionSummary(BaseModel):
@@ -119,14 +193,48 @@ class SeasonSummary(BaseModel):
     player_count: int = Field(ge=0)
 
 
+class PlayerSlotSelection(BaseModel):
+    """Explicit single-player selection tied to its own source club/season (Steps 33-34)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slot_index: int | None = Field(default=None, ge=0, le=10)
+    player_id: str = Field(min_length=1)
+    source_team_id: str | None = None
+    competition: str | None = None
+    season: str | None = None
+    provider: str | None = None
+
+
 class TeamLineupSelection(BaseModel):
-    """Team choice, formation, and optional 11 ordered player IDs for preview/creation."""
+    """Team choice, formation, and optional starters/substitutes (club or mixed-club manual XI)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     team_id: str = Field(min_length=1)
+    team_name: str | None = None
     formation: FormationName = FormationName.FOUR_THREE_THREE
     player_ids: tuple[str, ...] = ()
+    substitute_ids: tuple[str, ...] = ()
+    slots: tuple[PlayerSlotSelection, ...] = ()
+    substitutes: tuple[PlayerSlotSelection, ...] = ()
+    manual_mode: bool = False
+
+
+class SquadEligibilityResponse(BaseModel):
+    """Team squad registration and matchday eligibility snapshot (Step 28)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    team_id: str
+    competition: str
+    season: str
+    on_date: str
+    division_status: str | None = None
+    valid: bool
+    eligible_player_ids: tuple[str, ...] = ()
+    ineligible_players: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    errors: tuple[str, ...] = ()
 
 
 class LineupPreviewPlayer(BaseModel):
@@ -150,6 +258,10 @@ class MatchPreviewRequest(BaseModel):
 
     competition: str | None = None
     season: str | None = None
+    match_date: str | None = None
+    home_name: str | None = None
+    away_name: str | None = None
+    allow_mixed_clubs: bool = False
     home: TeamLineupSelection
     away: TeamLineupSelection
     home_tactics: TeamInstruction = Field(default_factory=TeamInstruction)
@@ -176,12 +288,17 @@ class MatchCreateRequest(BaseModel):
 
     match_id: str | None = None
     seed: int = 42
+    physics_config_version: str | None = None
     nominal_half_seconds: FiniteFloat = Field(default=60.0, gt=2.0)
     max_ticks: int = Field(default=2400, ge=10)
     policy_variant: PolicyChoice = PolicyChoice.UTILITY
     use_tactical_controllers: bool = True
     competition: str | None = None
     season: str | None = None
+    match_date: str | None = None
+    home_name: str | None = None
+    away_name: str | None = None
+    allow_mixed_clubs: bool = False
     home: TeamLineupSelection = Field(default_factory=lambda: TeamLineupSelection(team_id="home"))
     away: TeamLineupSelection = Field(default_factory=lambda: TeamLineupSelection(team_id="away"))
     home_tactics: TeamInstruction = Field(default_factory=TeamInstruction)
@@ -204,6 +321,28 @@ class MatchTacticsUpdateRequest(BaseModel):
 
     home_tactics: TeamInstruction | None = None
     away_tactics: TeamInstruction | None = None
+
+
+class ManualSubstitutionRequest(BaseModel):
+    """Request to substitute an on-pitch player with an eligible bench player (Backlog item 2)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    team_id: str = Field(min_length=1)
+    player_out_id: str = Field(min_length=1)
+    player_in_id: str = Field(min_length=1)
+    reason: str = Field(default="manual_tactical", min_length=1)
+
+
+class ManualSubstitutionResponse(BaseModel):
+    """Outcome of applying a manual substitution at the active tick."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    accepted: bool
+    tick: int = Field(ge=0)
+    reason: str
+    state: MatchStateResponse
 
 
 class TeamMatchStatsSummary(BaseModel):
@@ -266,6 +405,7 @@ class MatchStateResponse(BaseModel):
 
     match_id: str
     seed: int
+    physics_config_version: str = "1.0.0"
     status: MatchStatus
     tick: int = Field(ge=0)
     sequence_number: int = Field(ge=0)

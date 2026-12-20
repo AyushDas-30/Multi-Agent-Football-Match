@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from agents.memory import AgentMemory
@@ -572,7 +573,7 @@ def test_imitation_policy_modes_prior_blend_and_engine_determinism(tmp_path: Pat
 def test_real_bundesliga_imitation_cli_calibration(tmp_path: Path, capsys) -> None:
     real_beh = Path("data/processed/behaviour/statsbomb_9_281/behaviour_dataset.json.gz")
     if not real_beh.exists():
-        return
+        pytest.skip("Local StatsBomb behaviour dataset not present on disk.")
     out_dir = tmp_path / "bundesliga_imitation"
     exit_code = main(
         [

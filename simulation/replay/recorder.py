@@ -11,6 +11,7 @@ from simulation.actions.schemas import Action
 from simulation.engine import TickResult
 from simulation.events.schemas import MatchEvent
 from simulation.replay.schemas import (
+    ManualSubstitutionInput,
     MatchReplay,
     RecordedTickInputs,
     ReproducibilityMetadata,
@@ -56,6 +57,7 @@ class ReplayRecorder:
         active_instructions: dict[str, TeamInstruction],
         pre_step_events: tuple[MatchEvent, ...] = (),
         second_half_started: bool = False,
+        manual_substitutions: tuple[ManualSubstitutionInput, ...] = (),
     ) -> None:
         """Record one completed tick's decided inputs, emitted events, and optional hash."""
         decided_actions: dict[str, Action] = {
@@ -76,6 +78,7 @@ class ReplayRecorder:
                 tick=tick,
                 actions=decided_actions,
                 instructions=changed_instructions,
+                substitutions=manual_substitutions,
                 second_half_started=second_half_started,
             )
         )
@@ -87,20 +90,28 @@ class ReplayRecorder:
                 StateHashRecord(tick=tick, state_hash=hash_world_state(result.world))
             )
 
-    def finalize(self, final_world: WorldState) -> MatchReplay:
-        """Assemble immutable MatchReplay and ensure the final tick hash is present."""
-        if self._tick_inputs:
+    def finalize(
+        self,
+        final_world: WorldState,
+        *,
+        pending_substitutions: tuple[ManualSubstitutionInput, ...] = (),
+        pending_events: tuple[MatchEvent, ...] = (),
+    ) -> MatchReplay:
+        """Assemble immutable MatchReplay safely without mutating recorder state."""
+        hashes = list(self._state_hashes)
+        if self._tick_inputs and not pending_substitutions:
             last_tick = self._tick_inputs[-1].tick
-            if not self._state_hashes or self._state_hashes[-1].tick != last_tick:
-                self._state_hashes.append(
+            if not hashes or hashes[-1].tick != last_tick:
+                hashes.append(
                     StateHashRecord(tick=last_tick, state_hash=hash_world_state(final_world))
                 )
         return MatchReplay(
             metadata=self.metadata,
             initial_world=self.initial_world,
             tick_inputs=tuple(self._tick_inputs),
-            state_hashes=tuple(self._state_hashes),
-            events=tuple(self._events),
+            state_hashes=tuple(hashes),
+            events=tuple(self._events) + tuple(pending_events),
+            pending_substitutions=tuple(pending_substitutions),
             final_world=final_world,
         )
 

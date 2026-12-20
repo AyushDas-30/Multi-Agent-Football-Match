@@ -283,6 +283,212 @@ graph TD
   G --> F31["Step 25: Packaging, §24.4 Docs & Reproducibility Verification"]
   F31 --> scr_ver["scripts/verify_reproducibility.py"]
   F31 --> test_pkg["tests/unit/test_packaging_and_reproducibility.py"]
+  G --> F32["Step 26 (v2.0 Phase 1): Provider Coverage Audit & Probe"]
+  F32 --> pm_ing_cov["player_model/ingestion/provider_coverage.py"]
+  F32 --> pm_ing_init["player_model/ingestion/__init__.py"]
+  F32 --> doc_ds["docs/data_sources.md"]
+  F32 --> test_cov["tests/unit/test_provider_coverage.py"]
+  G --> F33["Step 27 (v2.0 Phase 1): Season-Aware Player Registry & Catalog"]
+  F33 --> pm_ing_reg["player_model/ingestion/registry.py"]
+  F33 --> pm_ing_init
+  F33 --> bk_cat
+  F33 --> bk_r_cat
+  F33 --> bk_sch
+  F33 --> bk_mgr
+  F33 --> dt_cli
+  F33 --> scr_bench["scripts/benchmark_catalog.py"]
+  F33 --> test_s27["tests/unit/test_season_aware_catalog.py"]
+  G --> F34["Step 28 (v2.0 Phase 1): Squad Registrations, Transfers & Eligibility"]
+  F34 --> pm_ing_regs["player_model/ingestion/registrations.py"]
+  F34 --> pm_ing_init
+  F34 --> bk_cat
+  F34 --> bk_r_cat
+  F34 --> bk_sch
+  F34 --> bk_mgr
+  F34 --> test_s28["tests/unit/test_squad_registrations.py"]
+  G --> F35["Step 29 (v2.0 Phase 1): Evidence-Blended Profiles & Offline xG Artifact"]
+  F35 --> pm_prof_ev["player_model/profiles/evidence.py"]
+  F35 --> pm_prof_gen
+  F35 --> pm_prof_sch
+  F35 --> an_xg_mod
+  F35 --> an_xg_sch
+  F35 --> scr_xg["scripts/fit_xg_model.py"]
+  F35 --> mod_xg["models/xg/logistic_xg_v1.json"]
+  F35 --> bk_cat
+  F35 --> test_s29["tests/unit/test_step29_profiles_and_xg.py"]
+  G --> F36["Step 30 (v2.0 Phase 1): Dated Snapshot Sync & Offline Mode"]
+  F36 --> pm_ing_sync["player_model/ingestion/sync.py"]
+  F36 --> pm_ing_init
+  F36 --> bk_cat
+  F36 --> bk_r_cat
+  F36 --> bk_mgr
+  F36 --> test_s30["tests/unit/test_snapshot_sync.py"]
+  G --> F37["Steps 31-35 (v2.0 Phase 2): Global Search, Manual XIs & Manual Substitutions"]
+  F37 --> bk_cat
+  F37 --> bk_r_cat
+  F37 --> bk_r_mat
+  F37 --> bk_mgr
+  F37 --> bk_sch
+  F37 --> engine
+  F37 --> replay_schemas
+  F37 --> replay_rec
+  F37 --> replay_play
+  F37 --> dt_cli
+  F37 --> dt_scr_team
+  F37 --> dt_scr_lineup
+  F37 --> dt_scr_tac
+  F37 --> dt_win
+  F37 --> test_p2["tests/unit/test_phase2_manual_xi.py"]
+  G --> F38["Steps 36-42 (v2.0 Phase 3): Ball Movement, Timing, WS Push & Gameplay"]
+  F38 --> scr_diag["scripts/diagnose_ball_movement.py"]
+  F38 --> scr_val3["scripts/validate_phase3_gameplay.py"]
+  F38 --> dt_scr_view
+  F38 --> bk_ws
+  F38 --> bk_mgr
+  F38 --> ball_phys
+  F38 --> possession
+  F38 --> act_exec
+  F38 --> rules_fk["simulation/rules/free_kicks.py"]
+  F38 --> an_rep
+  F38 --> test_p3["tests/unit/test_phase3_ball_and_gameplay.py"]
+  G --> F39["Steps 43-46 (v2.0 Phase 4): AI Audit, Benchmarks, Bench Panel & Release"]
+  F39 --> scr_ev4["scripts/evaluate_phase4_ai.py"]
+  F39 --> scr_bm4["scripts/benchmark_phase4_performance.py"]
+  F39 --> dt_scr_view
+  F39 --> doc_rel["docs/release_validation.md"]
+  F39 --> test_p4["tests/unit/test_phase4_release.py"]
+  G --> F40["Step 47: Live v2 Physics Integration & Replay Versioning"]
+  F40 --> sim_config
+  F40 --> ball_phys
+  F40 --> possession
+  F40 --> act_exec
+  F40 --> rules_fk
+  F40 --> engine
+  F40 --> bk_sch
+  F40 --> bk_mgr
+  F40 --> test_s47["tests/unit/test_step47_live_physics_v2.py"]
+  G --> F41["Step 48: Monotonic Visual Playback Interpolation"]
+  F41 --> dt_scr_view
+  F41 --> dt_scr_rep
+  F41 --> vis_play
+  F41 --> test_s48_49["tests/unit/test_step48_49_playback_and_sub_replay.py"]
+  G --> F42["Step 49: Non-Mutating Replay Finalization & Substitution Parity"]
+  F42 --> replay_schemas
+  F42 --> replay_rec
+  F42 --> replay_play
+  F42 --> bk_mgr
+  F42 --> vis_play
+  F42 --> test_s48_49
+  G --> F43["Step 50: Preserve Bench Selections"]
+  F43 --> dt_scr_view
+  F43 --> test_s50["tests/unit/test_step50_bench_selections.py"]
+  G --> F44["Step 51: Authoritative Clock & Bounded WS Streaming"]
+  F44 --> bk_mgr
+  F44 --> bk_rt_m["backend/api/routes/matches.py"]
+  F44 --> bk_ws["backend/api/websocket/matches_ws.py"]
+  F44 --> dt_scr_view
+  F44 --> test_s51["tests/unit/test_step51_timing_and_streaming.py"]
+  G --> F45["Step 52: Library Player Data & Coverage Matrix"]
+  F45 --> pm_lib["player_model/ingestion/library_adapters.py"]
+  F45 --> pm_ing_init
+  F45 --> doc_lib["docs/library_data_coverage.md"]
+  F45 --> test_s52["tests/unit/test_step52_library_pipeline.py"]
+  G --> F46["Step 53: Journaled Snapshot Recovery & Non-Blocking Analytics"]
+  F46 --> pm_sync["player_model/ingestion/sync.py"]
+  F46 --> bk_mgr
+  F46 --> test_s53["tests/unit/test_step53_recovery_and_analytics.py"]
+  G --> F47["Step 54: Integrated Baseline & Throughput Fix"]
+  F47 --> scr_bm4
+  F47 --> scr_s54["scripts/run_step54_baseline.py"]
+  F47 --> doc_s54["docs/step54_integrated_baseline.md"]
+  G --> F48["Step 55: Observation Hot-Path Profiling & Optimization"]
+  F48 --> ag_obs
+  F48 --> doc_s55["docs/step55_performance_report.md"]
+  G --> F49["Step 56: Regression Suite Hardening"]
+  F49 --> doc_s56["docs/step56_regression_report.md"]
+  F49 --> test_p4
+  F49 --> test_s47
+  G --> F50["Step 57: Full 90-Min Matches & player_skills Replay Fix"]
+  F50 --> replay_schemas
+  F50 --> replay_play
+  F50 --> engine
+  F50 --> bk_mgr
+  F50 --> scr_s57["scripts/run_step57_full_matches.py"]
+  F50 --> doc_s57["docs/step57_full_matches_report.md"]
+  G --> F51["Step 58: Football & Ball Movement Realism Validation"]
+  F51 --> scr_s58["scripts/run_step58_realism_validation.py"]
+  F51 --> doc_s58["docs/step58_realism_report.md"]
+  G --> F52["Step 59: Player Behavioural Differences Evaluation"]
+  F52 --> scr_s59["scripts/run_step59_player_behaviour_eval.py"]
+  F52 --> doc_s59["docs/step59_player_behaviour_report.md"]
+  G --> F53["Step 60: IL & MAPPO Training Expansion"]
+  F53 --> scr_s60["scripts/run_step60_il_and_mappo.py"]
+  F53 --> doc_s60["docs/step60_il_mappo_report.md"]
+  G --> F54["Step 61: Unseen-Match & Competition Validation"]
+  F54 --> scr_s61["scripts/run_step61_heldout_validation.py"]
+  F54 --> doc_s61["docs/step61_heldout_validation_report.md"]
+  G --> F55["Step 62: Full Desktop & Replay Regression Testing"]
+  F55 --> test_s62["tests/unit/test_step62_full_desktop_and_replay_regression.py"]
+  G --> F56["Step 63: Release Documentation & Research Evaluation"]
+  F56 --> doc_rel
+  F56 --> readme_md["README.md"]
+  F56 --> etf_md["error_to_fix.md"]
+  G --> F57["Step 64: Install & Validate Football Data Libraries"]
+  F57 --> pyproject
+  F57 --> doc_lib
+  F57 --> scr_s64["scripts/validate_step64_libraries.py"]
+  F57 --> test_s64["tests/unit/test_step64_libraries_and_cache.py"]
+  G --> F58["Step 65: Multi-League 2026/27 Player Collection"]
+  F58 --> pm_espn["player_model/ingestion/espn_top5.py"]
+  F58 --> scr_s65["scripts/collect_step65_top5_players.py"]
+  F58 --> pm_reg["player_model/ingestion/registry.py"]
+  G --> F59["Step 66: Player Attribute Mapping Audit & Fixes"]
+  F59 --> pm_cond
+  F59 --> pm_ev["player_model/profiles/evidence.py"]
+  F59 --> pm_espn
+  F59 --> doc_s66["docs/step66_attribute_audit.md"]
+  F59 --> test_s66["tests/unit/test_step66_attribute_mappings.py"]
+  G --> F60["Step 67: Passing Frequency, Possession & Attacking Intelligence"]
+  F60 --> sim_config
+  F60 --> ball_phys
+  F60 --> engine
+  F60 --> rule_pol
+  F60 --> scr_s67["scripts/run_step67_gameplay_calibration.py"]
+  F60 --> doc_s67["docs/step67_gameplay_report.md"]
+  F60 --> test_s67_69["tests/unit/test_step67_68_69.py"]
+  G --> F61["Step 68: Calibrated Ball Friction, Drag, Bounce & Settling"]
+  F61 --> sim_config
+  F61 --> ball_phys
+  F61 --> scr_s68["scripts/run_step68_ball_calibration.py"]
+  F61 --> doc_s68["docs/step68_ball_calibration_report.md"]
+  F61 --> test_s67_69
+  G --> F62["Step 69: Goalkeeper & Defensive Behaviour"]
+  F62 --> gk_pol
+  F62 --> util_pol
+  F62 --> roles
+  F62 --> engine
+  F62 --> scr_s69["scripts/run_step69_gk_defense_eval.py"]
+  F62 --> doc_s69["docs/step69_gk_defense_report.md"]
+  F62 --> test_s67_69
+  G --> F63["Step 70: Simulation Performance Optimization"]
+  F63 --> obs
+  F63 --> player_agent
+  F63 --> engine
+  F63 --> doc_s70["docs/step70_performance_report.md"]
+  G --> F64["Step 71: Uncompressed 90-Minute Matches"]
+  F64 --> scr_s71["scripts/run_step71_uncompressed_matches.py"]
+  F64 --> doc_s71["docs/step71_uncompressed_matches_report.md"]
+  G --> F65["Step 72: IL & MAPPO Retraining on v2.1.0"]
+  F65 --> tr_ro_sch
+  F65 --> tr_ro_env
+  F65 --> scr_s72["scripts/run_step72_retrain_v2_1.py"]
+  F65 --> doc_s72["docs/step72_retrain_v2_1_report.md"]
+  G --> F66["Step 73: Unseen Cross-League Validation"]
+  F66 --> scr_s73["scripts/run_step73_unseen_validation.py"]
+  F66 --> doc_s73["docs/step73_unseen_validation_report.md"]
+  G --> F67["Step 74: Beta Packaging & Release Candidate"]
+  F67 --> scr_ver
+  F67 --> doc_beta["docs/beta_release_notes.md"]
 ```
 
 ## File relation graph
@@ -383,6 +589,7 @@ graph TD
   act_exec --> event_schemas
   act_exec --> gk_phys
   act_exec --> movement
+  act_exec --> possession
   act_exec --> pitch_mod
   act_exec --> player_state
   act_exec --> world_state
@@ -551,6 +758,7 @@ graph TD
   engine --> player_state
   engine --> rules_bounds
   engine --> rules_foul
+  engine --> rules_fk
   engine --> rules_goals
   engine --> rules_off
   engine --> rules_periods
@@ -1156,6 +1364,8 @@ graph TD
   bk_sch --> formations
   bk_sch --> instr
   bk_cat["backend/services/catalog_service.py"] --> bk_sch
+  bk_cat --> pm_ing_reg["player_model/ingestion/registry.py"]
+  bk_cat --> pm_ing_regs["player_model/ingestion/registrations.py"]
   bk_cat --> pm_prof_sch
   bk_cat --> pm_prof_st
   bk_cat --> pitch_mod
@@ -1295,6 +1505,60 @@ graph TD
   test_an --> bk_main
   test_an --> dt_win
   test_pkg["tests/unit/test_packaging_and_reproducibility.py"] --> scr_ver
+  pm_ing_cov["player_model/ingestion/provider_coverage.py"] --> httpx_dep["httpx"]
+  pm_ing_reg --> pm_sch
+  pm_ing_init --> pm_ing_reg
+  scr_bench["scripts/benchmark_catalog.py"] --> bk_cat
+  test_s27["tests/unit/test_season_aware_catalog.py"] --> pm_ing_reg
+  test_s27 --> bk_cat
+  pm_ing_regs --> pm_ing_reg
+  pm_ing_init --> pm_ing_regs
+  test_s28["tests/unit/test_squad_registrations.py"] --> pm_ing_regs
+  pm_prof_ev["player_model/profiles/evidence.py"] --> pm_prof_sch
+  pm_prof_gen --> pm_prof_ev
+  bk_cat --> pm_prof_ev
+  scr_xg["scripts/fit_xg_model.py"] --> an_xg_mod
+  test_s29["tests/unit/test_step29_profiles_and_xg.py"] --> pm_prof_ev
+  test_s29 --> an_xg_mod
+  test_s29 --> bk_main
+  pm_ing_sync["player_model/ingestion/sync.py"] --> pm_prof_gen
+  pm_ing_sync --> pm_store
+  pm_ing_init --> pm_ing_sync
+  bk_cat --> pm_ing_sync
+  test_s30["tests/unit/test_snapshot_sync.py"] --> pm_ing_sync
+  test_s30 --> bk_main
+  test_p2["tests/unit/test_phase2_manual_xi.py"] --> bk_cat
+  test_p2 --> bk_main
+  test_p2 --> replay_play
+  test_s28 --> bk_main
+  pm_ing_init --> pm_ing_cov
+  test_cov["tests/unit/test_provider_coverage.py"] --> pm_ing_cov
+  gk_pol --> pm_cond
+  gk_pol --> pm_prof_sch
+  gk_pol --> instr
+  scr_s67 --> sim_config
+  scr_s67 --> run_match
+  scr_s67 --> replay_play
+  scr_s68 --> sim_config
+  scr_s68 --> ball_phys
+  scr_s68 --> possession
+  scr_s68 --> replay_play
+  scr_s69 --> gk_pol
+  scr_s69 --> roles
+  scr_s69 --> run_match
+  test_s67_69 --> sim_config
+  test_s67_69 --> ball_phys
+  test_s67_69 --> rule_pol
+  test_s67_69 --> gk_pol
+  test_s67_69 --> roles
+  test_s67_69 --> engine
+  test_s67_69 --> replay_play
+  scr_s71 --> bk_mgr
+  scr_s71 --> an_rep
+  scr_s71 --> replay_play
+  scr_s72 --> tr_ro_env
+  scr_s72 --> tr_ro_sch
+  scr_s73 --> an_xg_mod
 ```
 
 ## File inventory
@@ -1510,5 +1774,73 @@ graph TD
 | `docs/{player_profile_schema,action_space,reward_function,simulation_rules,api_reference,reproducibility}.md` | Complete §24.4 documentation suite covering schemas, actions, rewards, rules, API, and reproduction steps | Step 25 docs | `guide.md.md`, codebase | Contributors & researchers |
 | `tests/unit/test_analytics_and_dashboard.py` | xG calibration/sensitivity, heatmaps, pass networks, ratings, full report, analytics/experiments REST & Screen 6/7 Qt tests | Step 24 verification | `analytics/*`, `backend/*`, `visualization/desktop/*`, `PySide6` | Pytest |
 | `tests/unit/test_packaging_and_reproducibility.py` | `pyproject.toml` package/scripts checks, §24.4 doc presence, and `run_reproducibility_check` tests | Step 25 verification | `scripts/verify_reproducibility.py`, `pyproject.toml` | Pytest |
+| `player_model/ingestion/provider_coverage.py` | Step 26 provider coverage probe (`probe_api_football`, `probe_sportmonks`), 5-league budget estimator, readiness gate, CSV/JSON gap validator, `.env` loader & CLI | v2.0 Step 26 provider audit | `pydantic`, `httpx` | `ingestion/__init__.py`, `tests/unit/test_provider_coverage.py`, developers |
+| `tests/unit/test_provider_coverage.py` | Tests 5-league request math, readiness gate, blocked/mocked HTTP probes, CSV/JSON gap validation, `.env` loader & CLI | v2.0 Step 26 verification | `player_model/ingestion/provider_coverage.py`, `httpx` | Pytest |
+| `player_model/ingestion/registry.py` | Stable internal IDs, `ProviderIdMapping`, `ClubMembershipRecord`, `PlayerIdentityRegistry`, `register_from_bundle`, `.json`/`.json.gz` persistence | v2.0 Step 27 identity registry | `player_model/ingestion/schemas.py`, `pydantic` | `ingestion/__init__.py`, `backend/services/catalog_service.py`, tests |
+| `scripts/benchmark_catalog.py` | 5-league (4,800-profile) `CatalogService` reload, `p50`/`p95`/`p99` lookup latency, and 16-thread concurrency benchmark (Backlog item 7) | v2.0 Step 27 benchmark | `backend/services/catalog_service.py`, `player_model/*` | Developers |
+| `tests/unit/test_season_aware_catalog.py` | Tests internal IDs, cross-provider aliases, dated transfer memberships, StatsBomb bundle preservation, 2-season/transfer REST resolution, and concurrent reads | v2.0 Step 27 verification | `player_model/ingestion/registry.py`, `backend/*`, `FastAPI` | Pytest |
+| `player_model/ingestion/registrations.py` | `ClubRegistrationRecord`, `PlayerRegistrationRecord`, `TransferRecord`, `PlayerAvailabilityRecord`, `SquadEligibilityReport`, `SquadRegistrationStore` (atomic save/load) | v2.0 Step 28 squad registrations | `player_model/ingestion/registry.py`, `pydantic` | `ingestion/__init__.py`, `catalog_service.py`, `match_manager.py`, tests |
+| `tests/unit/test_squad_registrations.py` | Tests promoted/relegated clubs, loans, transfers before/after date, injuries/suspensions, duplicate/limit rejections, persistence, and REST preview/eligibility endpoints | v2.0 Step 28 verification | `player_model/ingestion/registrations.py`, `backend/*`, `FastAPI` | Pytest |
+| `player_model/profiles/evidence.py` | `blend_evidence_rating`, `build_profile_with_evidence` attaching source/confidence/weights/estimate flags for 6 rating categories | v2.0 Step 29 evidence blending | `player_model/profiles/schemas.py`, `normalization/percentiles.py` | `generator.py`, `profiles/__init__.py`, `catalog_service.py`, tests |
+| `scripts/fit_xg_model.py` | Offline CLI fitting `LogisticXGModel` from StatsBomb bundle and writing versioned JSON artifact + Markdown model card | Backlog item 5 offline xG | `analytics/xg/model.py` | Developers, CI |
+| `models/xg/{logistic_xg_v1.json,model_card.md}` | Versioned offline logistic xG artifact (SHA-256 signed) & model card with training seasons, cutoff, features, and reliability bins | Backlog item 5 offline xG | `scripts/fit_xg_model.py` | `analytics/xg/model.py`, `match_manager.py`, tests |
+| `tests/unit/test_step29_profiles_and_xg.py` | Verifies regular starter/new signing/debutant/GK evidence blending, API estimate flags, model card, and fresh-subprocess xG reproducibility | v2.0 Step 29 & Backlog item 5 verification | `player_model/profiles/*`, `analytics/xg/*`, `backend/*` | Pytest |
+| `player_model/ingestion/sync.py` | Dated snapshot caching, `deduplicate_bundle`, `compute_bundle_diff`, incremental profile regeneration, `.prev.json.gz` recovery copies, failure safety, and offline mode | v2.0 Step 30 snapshot sync | `ingestion/{schemas,storage}.py`, `profiles/*`, `validation/coverage.py` | `ingestion/__init__.py`, `catalog_service.py`, `routes/catalog.py`, tests |
+| `tests/unit/test_snapshot_sync.py` | Verifies idempotent repeated imports, partial fixture/squad diff, failure preservation, offline fallback, REST sync status, and old replay immutability | v2.0 Step 30 verification | `player_model/ingestion/sync.py`, `backend/*`, `simulation/replay/*` | Pytest |
+| `tests/unit/test_phase2_manual_xi.py` | Verifies Steps 31–35 + Backlog items 2 & 4: accent-insensitive global search, distinct namesakes, lazy profile cache, mixed-club validation, manual sub replay parity, bench profiles, custom side names, and Step 35 baseline replay | v2.0 Phase 2 verification | `backend/*`, `player_model/*`, `simulation/*` | Pytest |
+| `scripts/diagnose_ball_movement.py` | Step 36 diagnostic harness logging 6 canonical ball scenarios + baseline replay jump & interpolation checks | v2.0 Step 36 diagnostics | `simulation/*`, `visualization/replay/playback.py` | Developers, tests |
+| `simulation/rules/free_kicks.py` | Law 13 `enforce_free_kick_setback` (9.15 m + goal-line exception) and `compute_free_kick_wall_positions` | v2.0 Step 41 & Backlog item 4 | `simulation/{coordinates,pitch,player_state,world_state}.py` | `simulation/rules/__init__.py`, tests |
+| `scripts/validate_phase3_gameplay.py` | Step 42 multi-seed gameplay validation + Backlog item 1 peak memory check | v2.0 Step 42 validation | `analytics/reports/match_analytics.py`, `simulation/*` | Developers |
+| `tests/unit/test_phase3_ball_and_gameplay.py` | Verifies Steps 36–42 + Backlog items 1, 3, 4 | v2.0 Phase 3 verification | `simulation/*`, `analytics/*`, `backend/*`, `visualization/desktop/*` | Pytest |
+| `scripts/evaluate_phase4_ai.py` | Audits saved `logistic_xg_v1`, E1–E8 Level 4/5 gaps, and native RL adapter without optional extras | v2.0 Step 43 & Backlog items 5, 6, 8 | `analytics/xg/model.py`, `training/rollout/*` | Developers, tests |
+| `scripts/benchmark_phase4_performance.py` | Single/parallel throughput, worker determinism, peak memory, and fresh Windows startup benchmark | v2.0 Step 44 & Backlog item 10 | `simulation/*`, `visualization/desktop/main_window.py` | Developers |
+| `docs/release_validation.md` | Release report recording versions, upstream warnings, AI/xG/RL results, benchmarks, and limitations | v2.0 Step 46 & Backlog item 9 | Phase 4 outputs | Contributors & users |
+| `tests/unit/test_phase4_release.py` | Verifies Step 43 audit, Screen 5 Bench panel single manual substitution + replay parity, and Step 35 replay compatibility | v2.0 Phase 4 verification | `scripts/evaluate_phase4_ai.py`, `visualization/desktop/*`, `simulation/replay/*` | Pytest |
+| `tests/unit/test_step47_live_physics_v2.py` | Verifies versioned `1.0.0`/`2.0.0` configs, live controlled dribble, led/arrival-speed pass, shot substepping, first-touch error, free-kick setback, and old/new replay parity | Step 47 verification | `simulation/*`, `backend/*`, `FastAPI` | Pytest |
+| `tests/unit/test_step48_49_playback_and_sub_replay.py` | Verifies monotonic playback interpolation at all 5 speeds, multi-step catch-up, pause/manual-step/speed-change/period-transition guards, authoritative invariance, Screen 6 seek/restart, tick 3 substitution replay repro, repeated finalization idempotency, tick 0/21 & multi-sub parity | Steps 48 & 49 verification | `visualization/desktop/*`, `visualization/replay/playback.py`, `backend/services/match_manager.py`, `simulation/replay/*` | Pytest |
+| `tests/unit/test_step50_bench_selections.py` | Verifies Screen 5 bench selections persist by player ID across live updates and reordering, refresh after substitutions, and apply the intended swap with replay parity | Step 50 verification | `visualization/desktop/*`, `simulation/replay/player.py` | Pytest |
+| `tests/unit/test_step51_timing_and_streaming.py` | Verifies bounded queue overflow snapshot recovery, two simultaneous WS viewers, speed/pause/resume/stop coordination, `after_seq` reconnection, no duplicate client advancement, and replay determinism | Step 51 verification | `backend/*`, `visualization/desktop/client.py`, `simulation/replay/player.py` | Pytest |
+| `player_model/ingestion/library_adapters.py` | Optional library probes/adapters (`soccerdata`, `statsbombpy`, `kloppy`), §52.2 feature coverage matrix, event-derived feature extraction, and bundle coverage reporting | Step 52 library data | `player_model/ingestion/schemas.py`, `player_model/profiles/schemas.py`, `pydantic` | `ingestion/__init__.py`, tests |
+| `docs/library_data_coverage.md` | Verified library availability, `statsbomb_9_281` field coverage, feature matrix, and explicit gaps | Step 52 documentation | `library_adapters.py` | Contributors |
+| `tests/unit/test_step52_library_pipeline.py` | Verifies library probing, missing-package errors, direction/pressure/per-90 event features, real `statsbomb_9_281` coverage, and 3-club mixed XI replay workflow | Step 52 verification | `player_model/*`, `backend/*`, `simulation/replay/player.py` | Pytest |
+| `tests/unit/test_step53_recovery_and_analytics.py` | Verifies rollback at all 5 snapshot write boundaries, hard-crash journal recovery, non-blocking `get_analytics()`, and >512-tick early/late analytics coverage | Step 53 verification | `player_model/ingestion/sync.py`, `backend/services/match_manager.py`, `analytics/*` | Pytest |
+| `scripts/run_step54_baseline.py` | Runs Step 54 integrated baseline (v2 throughput on executed ticks, replay parity, frame times, startup timings, xG/E1-E8 summary) | Step 54 baseline | `scripts/benchmark_phase4_performance.py`, `scripts/evaluate_phase4_ai.py`, `visualization/desktop/*` | Developers |
+| `docs/step54_integrated_baseline.md` | Records verified Step 54 integrated baseline metrics, versions, and open research gaps | Step 54 documentation | `scripts/run_step54_baseline.py` | Contributors |
+| `docs/step55_performance_report.md` | Records `cProfile` bottleneck findings, before/after Step 55 speedup metrics, and remaining gap to 200 t/s | Step 55 documentation | `agents/observations.py`, `scripts/benchmark_phase4_performance.py` | Contributors |
+| `docs/step56_regression_report.md` | Records full 178-test pytest run, explicit skips replacing silent returns, and upstream Starlette/anyio warnings | Step 56 documentation | `tests/unit/*` | Contributors |
+| `scripts/run_step57_full_matches.py` | Runs 4 complete 90-minute-clock v2 matches (both formations, real mixed XIs, manual subs) with full replay & invariant checks | Step 57 validation | `backend/*`, `simulation/*` | Developers |
+| `docs/step57_full_matches_report.md` | Documents all 4 full-match results and the `player_skills` replay bug discovered and fixed | Step 57 documentation | `scripts/run_step57_full_matches.py` | Contributors |
+| `scripts/run_step58_realism_validation.py` | Evaluates controlled v2 physics, team shape metrics, and `statsbomb_9_281` reference distributions | Step 58 validation | `simulation/*`, `player_model/ingestion/storage.py` | Developers |
+| `docs/step58_realism_report.md` | Records Step 58 reference vs simulation metrics and open tuning discrepancies | Step 58 documentation | `scripts/run_step58_realism_validation.py` | Contributors |
+| `scripts/run_step59_player_behaviour_eval.py` | Runs role-matched utility and v2 execution comparisons across ablated and real StatsBomb player profiles | Step 59 evaluation | `agents/policies/utility.py`, `player_model/*`, `simulation/*` | Developers |
+| `docs/step59_player_behaviour_report.md` | Records Step 59 passing/dribbling/first-touch sensitivity, confidence uncertainty, and `"shooting"` vs `"finishing"` gap | Step 59 documentation | `scripts/run_step59_player_behaviour_eval.py` | Contributors |
+| `scripts/run_step60_il_and_mappo.py` | Trains player-conditioned IL + controlled MAPPO (`scratch` vs `IL prior`) and compares against rule-based & utility baselines | Step 60 ML training | `training/{imitation,mappo}/*`, `agents/*`, `simulation/*` | Developers |
+| `docs/step60_il_mappo_report.md` | Records IL/MAPPO metrics, curves, checkpoints, provenance, and honest `behaviour_kl_coef=0.0` / env-version findings | Step 60 documentation | `scripts/run_step60_il_and_mappo.py` | Contributors |
+| `scripts/run_step61_heldout_validation.py` | Runs leakage-free match holdout validation for xG calibration, role-group IL metrics, and Level 1–5 assessment | Step 61 validation | `analytics/xg/model.py`, `player_model/*`, `training/imitation/*` | Developers |
+| `docs/step61_heldout_validation_report.md` | Documents out-of-sample xG under-prediction, `FWD` worst NLL group, unverified cross-competition holdouts, and Level 3/5 limit | Step 61 documentation | `scripts/run_step61_heldout_validation.py` | Contributors |
+| `tests/unit/test_step62_full_desktop_and_replay_regression.py` | Verifies full PySide6 real-data workflow, slow/fast playback, preserved bench selection, saved v2 replay roundtrip, source outage fallback, and v1 replay compatibility | Step 62 release regression | `visualization/desktop/*`, `player_model/ingestion/sync.py`, `simulation/replay/*` | Pytest |
+| `README.md` | Project overview, verified status through Step 63, links to reports & model cards, and CLI commands | Step 63 release documentation | `docs/*`, `models/*` | Users & contributors |
+| `scripts/validate_step64_libraries.py` | Exercises `statsbombpy`, `kloppy` Metrica tracking, ESPN `2026-27`, Understat, FBref, and SoFIFA access | Step 64 validation | `player_model/ingestion/library_adapters.py`, `statsbombpy`, `kloppy` | Developers |
+| `tests/unit/test_step64_libraries_and_cache.py` | Verifies `statsbombpy`/`kloppy` installation and cached offline operation after source outage | Step 64 verification | `player_model/ingestion/{library_adapters,sync}.py` | Pytest |
+| `player_model/ingestion/espn_top5.py` | Collects `2026/27` top-5 European league players via public ESPN JSON with explicit missingness & StatsBomb identity links | Step 65 multi-league data | `player_model/*`, `simulation/player_state.py`, `requests` | `scripts/collect_step65_top5_players.py` |
+| `scripts/collect_step65_top5_players.py` | Runs top-5 collection (`322` players, `10` clubs) and verifies two offline mixed-club multi-league XIs with replay parity | Step 65 runner | `espn_top5.py`, `backend/*`, `simulation/replay/player.py` | Developers |
+| `docs/step66_attribute_audit.md` | Canonical attribute mapping table, `shooting`/`finishing` & `defensive` fixes, and measured sensitivity summary | Step 66 documentation | `player_model/*`, `agents/policies/utility.py` | Contributors |
+| `tests/unit/test_step66_attribute_mappings.py` | Regression tests for `shooting`→`finishing` alias, `profile.defensive`, GK evidence, defaults separation, and all-category utility/physics sensitivity | Step 66 verification | `player_model/*`, `agents/policies/utility.py`, `simulation/*` | Pytest |
+| `scripts/run_step67_gameplay_calibration.py` | Multi-seed, multi-formation `v2.0` vs `v2.1` gameplay comparison against StatsBomb rates + `SHORT`/`DIRECT` tactical check & replay verification | Step 67 evaluation | `simulation/*`, `player_model/ingestion/storage.py`, `tactics/*` | Developers |
+| `docs/step67_gameplay_report.md` | Records Step 67 root causes (`INTERCEPT` recovery bug, `IN_FLIGHT` settling, kickoff turn, progressive carries) and multi-seed results | Step 67 documentation | `scripts/run_step67_gameplay_calibration.py` | Contributors |
+| `scripts/run_step68_ball_calibration.py` | Compares `1.0.0`, `2.0.0`, and `2.1.0` kick trajectories, bounce energy retention, dribble/first-touch, deflection, and replay checks | Step 68 calibration | `simulation/*`, `tactics/*` | Developers |
+| `docs/step68_ball_calibration_report.md` | Documents before/after `v2.0.0` vs `v2.1.0` ball physics parameters, measurements, and replay regressions | Step 68 documentation | `scripts/run_step68_ball_calibration.py` | Contributors |
+| `scripts/run_step69_gk_defense_eval.py` | Controlled GK (open play, 1v1, cross, distribution, shots), defensive block/recovery scenarios, and multi-seed tactical match evaluation | Step 69 evaluation | `agents/*`, `tactics/*`, `simulation/*`, `player_model/*` | Developers |
+| `docs/step69_gk_defense_report.md` | Documents Step 69 GK/defense results, fixed deep-block floor bug, and `kloppy` Metrica tracking limits | Step 69 documentation | `scripts/run_step69_gk_defense_eval.py` | Contributors |
+| `tests/unit/test_step67_68_69.py` | Verifies `2.1.0` config immutability, calibrated drag/bounce/settling, continuous intercept, kickoff vision turn, carry logic, auto-cancel cache, GK sweeping/1v1/distribution, defensive lines, and replay parity | Steps 67–69 verification | `simulation/*`, `agents/*`, `tactics/*`, `player_model/*` | Pytest |
+| `docs/step70_performance_report.md` | Records Step 70 `cProfile` analysis, `TickSightingCache` / dot-product optimizations, `420.9–465.9 t/s` throughput, and interpolation frame time | Step 70 documentation | `agents/observations.py`, `simulation/engine.py` | Contributors |
+| `scripts/run_step71_uncompressed_matches.py` | Runs 3 parallel uncompressed 90-min @ 20 Hz (`~108k+` ticks) `v2.1.0` matches incl. real `2026/27` mixed XIs, 2 manual subs, HT/FT analytics, and replay verification | Step 71 validation | `backend/*`, `analytics/*`, `simulation/*` | Developers |
+| `docs/step71_uncompressed_matches_report.md` | Records uncompressed 90-min match durations, memory, events, clock alignment, fatigue, invalid states, and replay verification | Step 71 documentation | `scripts/run_step71_uncompressed_matches.py` | Contributors |
+| `scripts/run_step72_retrain_v2_1.py` | Trains `step72_il_v2_1` and 3-way MAPPO (`scratch`, `KL=0.0`, `KL=0.15`) on `v2.1.0`, evaluates 5 policies across 3 seeds | Step 72 ML retraining | `training/{imitation,mappo,rollout}/*`, `agents/*` | Developers |
+| `docs/step72_retrain_v2_1_report.md` | Records IL/MAPPO curves, KL ablation proof, multi-seed eval table, and early-budget avoidance collapse finding | Step 72 documentation | `scripts/run_step72_retrain_v2_1.py` | Contributors |
+| `scripts/run_step73_unseen_validation.py` | Fetches/evaluates 6 unseen StatsBomb matches (Bundesliga 23/24, Premier League 15/16, La Liga 20/21) for xG and IL generalization | Step 73 validation | `player_model/*`, `analytics/xg/*`, `training/imitation/*` | Developers |
+| `docs/step73_unseen_validation_report.md` | Records cross-league/season xG & IL accuracy by role group and reassesses Level 3/5 claim limit | Step 73 documentation | `scripts/run_step73_unseen_validation.py` | Contributors |
+| `docs/beta_release_notes.md` | Beta candidate installation, validation summary, known bugs, performance, data licenses, measured-vs-estimated note, and GitHub publish instructions | Step 74 release | `docs/*`, `pyproject.toml`, `scripts/verify_reproducibility.py` | Users & contributors |
+| `error_to_fix.md` | Backlog of optional architecture improvements, deferred infra/research items, upstream warnings, and v2.0 Steps 26–46 plan | Governance / tracking | `guide.md.md`, codebase | Contributors |
 | `ADDITIONS.md` | Log of files, helpers, configs not in `guide.md.md` | Governance | All project files | Contributors |
 | `MEMORY_GRAPH.md` | Feature graph, file relation graph, and file table | Governance | All project files | Contributors |

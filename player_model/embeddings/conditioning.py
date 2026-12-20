@@ -166,6 +166,29 @@ def _resolve_conditioning_mode(
     return "role_default"
 
 
+def _populate_profile_sources(profile: PlayerProfile, include_behaviour: bool) -> dict[str, float | None]:
+    """Collect profile metrics with explicit canonical aliases while keeping missing values None."""
+    sourced_map: dict[str, float | None] = {}
+    sourced_map.update(profile.technical)
+    if profile.defensive:
+        for key, val in profile.defensive.items():
+            if sourced_map.get(key) is None and val is not None:
+                sourced_map[key] = val
+    sourced_map.update(profile.physical)
+    sourced_map.update(profile.tactical)
+    if sourced_map.get("finishing") is None and profile.technical.get("shooting") is not None:
+        sourced_map["finishing"] = profile.technical["shooting"]
+    if sourced_map.get("tackling") is None and profile.technical.get("defending") is not None:
+        sourced_map["tackling"] = profile.technical["defending"]
+    stamina_src = profile.physical.get("stamina_proxy")
+    if stamina_src is None:
+        stamina_src = profile.physical.get("stamina")
+    sourced_map["stamina_rating"] = stamina_src
+    if include_behaviour:
+        sourced_map.update(profile.behaviour)
+    return sourced_map
+
+
 def extract_conditioning_vector(
     profile: PlayerProfile | None,
     role: PlayerRole,
@@ -195,14 +218,7 @@ def extract_conditioning_vector(
         if profile is not None
         else base_defaults
     )
-    sourced_map: dict[str, float | None] = {}
-    if profile is not None:
-        sourced_map.update(profile.technical)
-        sourced_map.update(profile.physical)
-        sourced_map.update(profile.tactical)
-        sourced_map["stamina_rating"] = profile.physical.get("stamina_proxy")
-        if include_behaviour:
-            sourced_map.update(profile.behaviour)
+    sourced_map = _populate_profile_sources(profile, include_behaviour) if profile is not None else {}
     if behaviour_profile is not None and include_behaviour:
         for key, val in behaviour_profile.normalized_tendencies.items():
             if val is not None:

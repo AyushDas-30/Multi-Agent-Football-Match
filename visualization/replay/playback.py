@@ -180,7 +180,7 @@ def build_replay_trace(
     """Materialize navigable frames from recorded inputs via SimulationEngine (§17.3)."""
     pitch = Pitch(config=replay.metadata.config.pitch)
     engine = create_replay_engine(replay, pitch)
-    total_frames = 1 + len(replay.tick_inputs)
+    total_frames = 1 + len(replay.tick_inputs) + (1 if replay.pending_substitutions else 0)
 
     frames: list[PlaybackFrame] = [
         PlaybackFrame(
@@ -201,6 +201,23 @@ def build_replay_trace(
                 total_frames=total_frames,
                 world=next_world,
                 tick_events=tuple(emitted),
+                recent_events=tuple(rolling_events[-event_window:]),
+            )
+        )
+    if replay.pending_substitutions:
+        pending_events: list[MatchEvent] = []
+        for sub in replay.pending_substitutions:
+            sub_res, _ = engine.apply_manual_substitution(
+                sub.team_id, sub.player_out_id, sub.player_in_id, reason=sub.reason
+            )
+            pending_events.extend(sub_res.events)
+        rolling_events.extend(pending_events)
+        frames.append(
+            PlaybackFrame(
+                frame_index=len(frames),
+                total_frames=total_frames,
+                world=engine.world,
+                tick_events=tuple(pending_events),
                 recent_events=tuple(rolling_events[-event_window:]),
             )
         )

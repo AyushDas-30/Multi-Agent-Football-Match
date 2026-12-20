@@ -27,6 +27,7 @@ htmlcov/
 data/raw/*
 data/processed/*
 data/profiles/*
+data/snapshots/*
 data/trajectories/*
 !data/**/.gitkeep
 !data/README.md

@@ -281,7 +281,7 @@ class UtilityPolicy:
         self.slot_index = slot_index
         self.behaviour_profile = behaviour_profile
         self.include_behaviour = include_behaviour
-        self._gk_policy = SimpleGoalkeeperPolicy()
+        self._gk_policy = SimpleGoalkeeperPolicy(profile=profile)
         self._conditioning_cache: dict[PlayerRole, PlayerConditioningVector] = {}
 
     def conditioning_for(self, role: PlayerRole) -> PlayerConditioningVector:

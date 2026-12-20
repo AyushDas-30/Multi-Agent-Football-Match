@@ -195,6 +195,10 @@ class FootballDesktopWindow(QMainWindow):
             season=preset.season or "",
             home_team_id=preset.home.team_id,
             away_team_id=preset.away.team_id,
+            home_name=preset.home.team_name or preset.home.team_id,
+            away_name=preset.away.team_name or preset.away.team_id,
+            home_formation=preset.home.formation,
+            away_formation=preset.away.formation,
         )
         self._fixture_cfg = cfg
         self.lineup_screen.load_fixture(cfg, home_lineup=preset.home, away_lineup=preset.away)

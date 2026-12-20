@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from backend.api.schemas.api_models import (
+    ManualSubstitutionRequest,
+    ManualSubstitutionResponse,
     MatchCreateRequest,
     MatchPreviewRequest,
     MatchPreviewResponse,
@@ -72,7 +74,7 @@ def stop_match(request: Request, match_id: str) -> MatchStateResponse:
 @router.post("/matches/{match_id}/step", response_model=MatchStateResponse)
 def step_match(request: Request, match_id: str, body: MatchStepRequest | None = None) -> MatchStateResponse:
     ticks = body.ticks if body is not None else 1
-    return _lookup_or_404(_manager(request).step_match, match_id, ticks=ticks)
+    return _lookup_or_404(_manager(request).step_match, match_id, ticks=ticks, client_initiated=True)
 
 
 @router.post("/matches/{match_id}/speed", response_model=MatchStateResponse)
@@ -89,6 +91,13 @@ def update_match_tactics(
     return _lookup_or_404(
         _manager(request).update_tactics, match_id, body.home_tactics, body.away_tactics
     )
+
+
+@router.post("/matches/{match_id}/substitutions", response_model=ManualSubstitutionResponse)
+def apply_manual_substitution(
+    request: Request, match_id: str, body: ManualSubstitutionRequest
+) -> ManualSubstitutionResponse:
+    return _lookup_or_404(_manager(request).apply_manual_substitution, match_id, body)
 
 
 @router.get("/matches/{match_id}/events", response_model=list[MatchEvent])

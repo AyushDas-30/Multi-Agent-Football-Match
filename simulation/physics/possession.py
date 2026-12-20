@@ -10,7 +10,11 @@ from pydantic import BaseModel, ConfigDict
 from simulation.ball_state import BallPossessionState, BallState
 from simulation.config import PhysicsConfig
 from simulation.coordinates import distance_2d
-from simulation.physics.ball import step_ball_physics, sync_controlled_ball
+from simulation.physics.ball import (
+    step_ball_physics,
+    step_ball_physics_substepped,
+    sync_controlled_ball,
+)
 from simulation.physics.collisions import swept_ball_player_contact_time
 from simulation.player_state import PlayerAvailability, PlayerState
 
@@ -275,6 +279,64 @@ def _record_contact(
     )
 
 
+def compute_first_touch_error_m(
+    relative_speed_mps: float,
+    *,
+    skill: float = 0.7,
+    fatigue: float = 0.0,
+    pressure_dist_m: float | None = None,
+) -> float:
+    """Estimate first-touch knock distance error in metres from speed, skill, fatigue, pressure."""
+    clamped_skill = max(0.0, min(1.0, skill))
+    clamped_fatigue = max(0.0, min(1.0, fatigue))
+    speed_term = max(0.0, float(relative_speed_mps)) * 0.065
+    skill_mult = 1.35 - 0.85 * clamped_skill
+    fatigue_mult = 1.0 + 0.55 * clamped_fatigue
+    pressure_mult = 1.0
+    if pressure_dist_m is not None and pressure_dist_m < 3.0:
+        pressure_mult = 1.0 + 0.35 * (3.0 - max(0.0, pressure_dist_m)) / 3.0
+    return round(min(2.8, max(0.05, speed_term * skill_mult * fatigue_mult * pressure_mult)), 4)
+
+
+def _nearest_opponent_distance(player: PlayerState, players: tuple[PlayerState, ...]) -> float | None:
+    opponents = [
+        distance_2d(player.position, other.position)
+        for other in players
+        if other.team_id != player.team_id and other.availability == PlayerAvailability.AVAILABLE
+    ]
+    return min(opponents) if opponents else None
+
+
+def _apply_loose_first_touch(
+    ball_hit: BallState, player_hit: PlayerState, err_m: float
+) -> BallState:
+    """Produce a controllable-zone loose knock when first-touch error exceeds reach."""
+    speed = ball_hit.ground_speed_mps
+    ux, uy = (ball_hit.vx / speed, ball_hit.vy / speed) if speed > 1e-6 else (
+        math.cos(player_hit.facing_angle), math.sin(player_hit.facing_angle)
+    )
+    knock_speed = min(6.0, max(1.5, err_m * 2.5))
+    return ball_hit.model_copy(
+        update={
+            "vx": knock_speed * ux,
+            "vy": knock_speed * uy,
+            "vz": 0.0,
+            "height": 0.0,
+            "possession_state": BallPossessionState.FREE,
+            "owner_id": None,
+            "last_touch_player_id": player_hit.player_id,
+            "last_touch_team_id": player_hit.team_id,
+            "action_origin": None,
+        }
+    )
+
+
+def _step_ball_for_possession(ball: BallState, physics: PhysicsConfig, dt: float) -> BallState:
+    if physics.ball_substeps > 1:
+        return step_ball_physics_substepped(ball, physics, dt, substeps=physics.ball_substeps)
+    return step_ball_physics(ball, physics, dt)
+
+
 def _resolve_live_ball(
     ball: BallState,
     end_players: tuple[PlayerState, ...],
@@ -284,6 +346,7 @@ def _resolve_live_ball(
     dt: float,
     seed: int,
     tick: int,
+    player_skills: dict[str, float] | None = None,
 ) -> PossessionResolutionResult:
     active_ball, active_players = start_ball, start_players
     rem_dt, elapsed = dt, 0.0
@@ -296,17 +359,37 @@ def _resolve_live_ball(
             active_ball, active_players, physics, rem_dt, tick, excluded
         )
         if not candidates:
-            final_ball = step_ball_physics(active_ball, physics, rem_dt) if contacts else ball
+            final_ball = _step_ball_for_possession(active_ball, physics, rem_dt) if contacts else ball
             return PossessionResolutionResult(ball=final_ball, contacts=tuple(contacts))
 
         winner = _select_earliest_contact(candidates, seed, tick)
         t_hit = winner.time_of_impact
-        ball_hit = step_ball_physics(active_ball, physics, t_hit) if t_hit > 0.0 else active_ball
+        ball_hit = _step_ball_for_possession(active_ball, physics, t_hit) if t_hit > 0.0 else active_ball
         player_hit = _advance_player(winner.player, t_hit)
         rel_speed = _relative_speed(ball_hit, player_hit)
         impact_time = elapsed + t_hit
 
         if rel_speed <= physics.first_touch_speed_limit_mps:
+            if physics.use_first_touch_error:
+                skill = (player_skills or {}).get(player_hit.player_id, physics.first_touch_default_skill)
+                fatigue = max(0.0, min(1.0, (100.0 - player_hit.stamina) / 100.0))
+                pressure_dist = _nearest_opponent_distance(player_hit, active_players)
+                err_m = compute_first_touch_error_m(
+                    rel_speed, skill=skill, fatigue=fatigue, pressure_dist_m=pressure_dist
+                )
+                if err_m > physics.ball_reach_radius_m:
+                    active_ball = _apply_loose_first_touch(ball_hit, player_hit, err_m)
+                    contacts.append(
+                        _record_contact(
+                            tick, impact_time, player_hit, ContactOutcome.DEFLECTED,
+                            winner.reach_distance, rel_speed,
+                        )
+                    )
+                    excluded.add(player_hit.player_id)
+                    elapsed, rem_dt = impact_time, rem_dt - t_hit
+                    active_players = tuple(_advance_player(p, t_hit) for p in active_players)
+                    continue
+
             winner_end = end_by_id.get(player_hit.player_id) or _advance_player(
                 player_hit, rem_dt - t_hit
             )
@@ -342,6 +425,7 @@ def resolve_possession(
     tick: int = 0,
     pre_step_ball: BallState | None = None,
     pre_step_players: tuple[PlayerState, ...] | None = None,
+    player_skills: dict[str, float] | None = None,
 ) -> PossessionResolutionResult:
     """Resolve ball possession changes, contests, and high-speed deflections for one tick."""
     if dt <= 0.0:
@@ -362,4 +446,53 @@ def resolve_possession(
         dt=dt,
         seed=seed,
         tick=tick,
+        player_skills=player_skills,
+    )
+
+
+def compute_controlled_touch(
+    ball: BallState,
+    owner: PlayerState,
+    physics: PhysicsConfig,
+    *,
+    desired_direction: float | None = None,
+    skill: float = 0.7,
+    pressure_dist_m: float | None = None,
+    max_turn_step_rad: float = 0.75,
+) -> BallState:
+    """Apply a realistic controlled dribble touch without rigid teleporting on sharp turns (Step 39)."""
+    cur_dx = ball.x - owner.x
+    cur_dy = ball.y - owner.y
+    cur_angle = math.atan2(cur_dy, cur_dx) if math.hypot(cur_dx, cur_dy) > 1e-6 else owner.facing_angle
+    target_angle = desired_direction if desired_direction is not None else owner.facing_angle
+    delta = (target_angle - cur_angle + math.pi) % (2.0 * math.pi) - math.pi
+    bounded_delta = max(-max_turn_step_rad, min(max_turn_step_rad, delta))
+    touch_angle = cur_angle + bounded_delta
+
+    owner_speed = math.hypot(owner.vx, owner.vy)
+    fatigue = max(0.0, min(1.0, (100.0 - owner.stamina) / 100.0))
+    clamped_skill = max(0.0, min(1.0, skill))
+    base_dist = physics.ball_carry_offset_m
+    speed_push = 0.08 * owner_speed
+    skill_tightness = 1.25 - 0.55 * clamped_skill
+    fatigue_push = 1.0 + 0.45 * fatigue
+    pressure_tight = 0.85 if (pressure_dist_m is not None and pressure_dist_m < 2.0) else 1.0
+    touch_dist = min(1.65, max(0.28, (base_dist + speed_push) * skill_tightness * fatigue_push * pressure_tight))
+
+    ux, uy = math.cos(touch_angle), math.sin(touch_angle)
+    touch_speed = owner_speed + max(0.8, 1.4 * touch_dist)
+    is_heavy = touch_dist > physics.ball_reach_radius_m
+    return ball.model_copy(
+        update={
+            "x": owner.x + touch_dist * ux,
+            "y": owner.y + touch_dist * uy,
+            "height": 0.0,
+            "vx": touch_speed * ux,
+            "vy": touch_speed * uy,
+            "vz": 0.0,
+            "possession_state": BallPossessionState.FREE if is_heavy else BallPossessionState.CONTROLLED,
+            "owner_id": None if is_heavy else owner.player_id,
+            "last_touch_player_id": owner.player_id,
+            "last_touch_team_id": owner.team_id,
+        }
     )

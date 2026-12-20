@@ -4,7 +4,7 @@ from agents.base import BasePlayerAgent
 from agents.memory import ActionOutcomeSummary, AgentMemory
 from agents.observations import AgentObservation, ObservationConfig, build_agent_observation
 from agents.player_agent import create_baseline_agents
-from simulation.actions.schemas import Action, MoveAction, PassAction
+from simulation.actions.schemas import Action, HoldAction, MoveAction, PassAction
 from simulation.config import SimulationConfig
 from simulation.coordinates import Position2D
 from simulation.engine import SimulationEngine
@@ -78,18 +78,18 @@ def test_all_agents_observe_same_snapshot_and_follow_4_tick_cadence() -> None:
     assert isinstance(tick_results[1].proposed_actions.get("away_09"), MoveAction)
     assert "away_09" not in tick_results[1].decision_player_ids
 
-    # Kickoff taker executes PassAction once on tick 1 and does not repeat kicks on ticks 2..3
+    # Kickoff taker turns for vision on tick 0 (Step 67), then executes one targeted PassAction.
     kicker_spy = spies["home_09"]
     assert 0 in kicker_spy.decide_ticks
-    assert isinstance(tick_results[0].proposed_actions.get("home_09"), PassAction)
+    assert isinstance(tick_results[0].proposed_actions.get("home_09"), (HoldAction, PassAction))
     pass_events = [
         evt
-        for res in tick_results[:4]
+        for res in tick_results
         for evt in res.events
         if evt.event_type == MatchEventType.PASS and evt.player_id == "home_09"
     ]
     assert len(pass_events) == 1
-    assert tick_results[1].world.play_phase == MatchPlayPhase.LIVE
+    assert tick_results[-1].world.play_phase == MatchPlayPhase.LIVE
 
 
 def test_reversing_agent_iteration_and_seed_preserve_exact_results() -> None:

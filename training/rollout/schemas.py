@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+from simulation.config import PHYSICS_VERSION_V1
 from simulation.coordinates import FiniteFloat
 from tactics.formations import FormationName
 from training.rewards.schemas import RewardWeightsConfig
@@ -102,6 +103,7 @@ class MultiAgentEnvConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     seed: int = 42
+    physics_config_version: str = PHYSICS_VERSION_V1
     controlled_teams: ControlledTeamsMode = ControlledTeamsMode.BOTH
     control_goalkeepers: bool = False
     opponent_policy: OpponentPolicyMode = OpponentPolicyMode.UTILITY

@@ -1,4 +1,4 @@
-"""Headless offscreen Qt widget & end-to-end UI workflow tests for PySide6 desktop app (§17.2)."""
+"""Headless offscreen Qt widget & end-to-end UI workflow tests for manual mixed-club XIs."""
 
 from __future__ import annotations
 
@@ -37,12 +37,14 @@ def test_desktop_end_to_end_screens_one_through_six_offscreen(tmp_path: Path) ->
         win.home_screen.create_btn.click()
         assert win.stack.currentIndex() == 1
 
-        # Screen 2 Team Selection with explicit fast exhibition clubs.
+        # Screen 2 editable side names & formations (no predefined club picker).
+        win.team_screen.home_name_edit.setText("Munich Custom XI")
+        win.team_screen.away_name_edit.setText("London Custom XI")
         cfg = TeamSelectionConfig(
-            competition="Baseline Exhibition",
-            season="Standard",
             home_team_id="home",
             away_team_id="away",
+            home_name="Munich Custom XI",
+            away_name="London Custom XI",
             seed=29,
             nominal_half_seconds=20.0,
             max_ticks=80,
@@ -50,25 +52,46 @@ def test_desktop_end_to_end_screens_one_through_six_offscreen(tmp_path: Path) ->
         win._on_teams_confirmed(cfg, switch=True)
         assert win.stack.currentIndex() == 2
 
-        # Screen 3 Lineup Builder: filters, player profile card, invalid duplicate check, preset save.
+        # Screen 3 starts with 11 EMPTY slots per side (never auto-fills!).
+        assert all(s is None for s in win.lineup_screen._home_slots)
+        assert all(s is None for s in win.lineup_screen._away_slots)
+        assert win.lineup_screen.next_btn.isEnabled() is False
+
+        # Global search finds baseline & real players, shows profile card, assigns manually.
         win.lineup_screen.search_edit.setText("home_00")
         assert win.lineup_screen.squad_list.count() == 1
         win.lineup_screen.squad_list.setCurrentRow(0)
         assert "home_00" in win.lineup_screen.detail_box.toPlainText()
 
-        win.lineup_screen._home_ids[2] = win.lineup_screen._home_ids[1]
-        invalid_resp = win.lineup_screen._run_preview_validation()
-        assert invalid_resp is not None and invalid_resp.valid is False
-        assert win.lineup_screen.next_btn.isEnabled() is False
+        # Fill all 11 Home slots manually.
+        for idx in range(11):
+            win.lineup_screen.search_edit.setText(f"home_{idx:02d}")
+            win.lineup_screen.squad_list.setCurrentRow(0)
+            win.lineup_screen.xi_list.setCurrentRow(idx)
+            win.lineup_screen._assign_to_slot()
 
-        win.lineup_screen._autofill_current_team()
+        # Clear and re-assign slot 2 to verify removal + replacement.
+        win.lineup_screen.xi_list.setCurrentRow(2)
+        win.lineup_screen._clear_selected_slot()
+        assert win.lineup_screen._home_slots[2] is None
+        win.lineup_screen.search_edit.setText("home_02")
+        win.lineup_screen.squad_list.setCurrentRow(0)
+        win.lineup_screen.xi_list.setCurrentRow(2)
+        win.lineup_screen._assign_to_slot()
+
+        # Switch to Away side & fill 11 Away slots manually.
+        win.lineup_screen.side_combo.setCurrentIndex(1)
+        for idx in range(11):
+            win.lineup_screen.search_edit.setText(f"away_{idx:02d}")
+            win.lineup_screen.squad_list.setCurrentRow(0)
+            win.lineup_screen.xi_list.setCurrentRow(idx)
+            win.lineup_screen._assign_to_slot()
+
         assert win.lineup_screen.next_btn.isEnabled() is True
         home_sel, away_sel = win.lineup_screen.current_selections()
         bridge.save_lineup_preset(
             SavedLineupPreset(
                 preset_name="test_preset",
-                competition=cfg.competition,
-                season=cfg.season,
                 home=home_sel,
                 away=away_sel,
                 home_tactics=TeamInstruction(formation=home_sel.formation),
@@ -94,6 +117,7 @@ def test_desktop_end_to_end_screens_one_through_six_offscreen(tmp_path: Path) ->
         assert win.viewer_screen._state is not None
         assert win.viewer_screen._state.tick == 8
         assert win.viewer_screen._state.sequence_number == 8
+        assert win.viewer_screen._state.statistics.home_stats.team_name == "Munich Custom XI"
         assert "seq: 8" in win.viewer_screen.seq_label.text()
 
         speed_idx = win.viewer_screen.speed_combo.findData(2.0)

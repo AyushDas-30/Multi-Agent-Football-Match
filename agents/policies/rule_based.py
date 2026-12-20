@@ -116,37 +116,79 @@ def _lane_score(
     if instruction.build_up == BuildUpStyle.DIRECT:
         build_bonus = forward * 0.45
     elif instruction.build_up == BuildUpStyle.SHORT:
-        build_bonus = -abs(lane.distance_m - 14.0) * 0.25
-    stale_penalty = 8.0 if lane.is_stale else 0.0
+        build_bonus = -abs(lane.distance_m - 12.0) * 0.35
+    long_penalty = max(0.0, lane.distance_m - 26.0) * 0.30
+    stale_penalty = 12.0 if lane.is_stale else 0.0
     return (
-        forward * 0.35
+        forward * 0.40
         + build_bonus
-        - lane.interception_risk * 22.0
+        - lane.interception_risk * 26.0
+        - long_penalty
         - stale_penalty
     )
 
 
-def _choose_pass(
-    observation: AgentObservation, instruction: TeamInstruction, pitch: Pitch
-) -> PassAction | None:
+def _best_lane(
+    observation: AgentObservation, instruction: TeamInstruction
+) -> PassingLaneEstimate | None:
     if not observation.passing_lanes:
         return None
-    best = max(
+    return max(
         observation.passing_lanes,
         key=lambda lane: _lane_score(lane, observation, instruction),
     )
-    under_pressure = bool(
-        observation.nearby_defenders and observation.nearby_defenders[0].distance_m < 4.0
+
+
+def _is_through_ball_candidate(
+    lane: PassingLaneEstimate, observation: AgentObservation, forward: float
+) -> bool:
+    if forward <= 6.0 or lane.distance_m > 28.0 or lane.interception_risk > 0.30:
+        return False
+    mate = next((t for t in observation.teammates if t.player_id == lane.teammate_id), None)
+    if mate is None:
+        return False
+    att_vx = mate.velocity.vx if observation.attacks_positive_x else -mate.velocity.vx
+    return att_vx > 1.5
+
+
+def _choose_pass(
+    observation: AgentObservation,
+    instruction: TeamInstruction,
+    pitch: Pitch,
+    *,
+    allow_any_risk: bool = False,
+) -> PassAction | None:
+    best = _best_lane(observation, instruction)
+    if best is None:
+        return None
+    nearest_def = (
+        observation.nearby_defenders[0].distance_m
+        if observation.nearby_defenders
+        else 99.0
     )
+    under_pressure = nearest_def < 4.5
     dx = best.target_position.x - observation.own_position.x
     forward = dx if observation.attacks_positive_x else -dx
-    if not under_pressure and best.interception_risk > 0.55 and forward < 3.0:
-        return None
-    pass_type = (
-        PassType.LOFTED
-        if best.distance_m > 22.0 and best.interception_risk > 0.35
-        else PassType.GROUND
-    )
+    if not allow_any_risk:
+        if not under_pressure and best.distance_m < 3.5:
+            return None
+        risk_cap = 0.72 if under_pressure else 0.45
+        if best.interception_risk > risk_cap and forward < 3.0:
+            return None
+        if (
+            not under_pressure
+            and observation.distance_to_goal_m > 16.0
+            and nearest_def > 6.5
+            and (forward < 6.5 or best.interception_risk > 0.30)
+        ):
+            # Carry into open space instead of firing an unforced low-value pass.
+            return None
+    if best.distance_m > 22.0 and best.interception_risk > 0.35:
+        pass_type = PassType.LOFTED
+    elif _is_through_ball_candidate(best, observation, forward):
+        pass_type = PassType.THROUGH
+    else:
+        pass_type = PassType.GROUND
     power = min(1.0, max(0.25, best.distance_m / 45.0))
     return PassAction(
         target_position=pitch.clamp_position(best.target_position, margin_m=0.5),
@@ -157,20 +199,43 @@ def _choose_pass(
 
 
 def _should_shoot(observation: AgentObservation) -> bool:
-    if observation.distance_to_goal_m > 26.0:
+    nearest_def = (
+        observation.nearby_defenders[0].distance_m
+        if observation.nearby_defenders
+        else 99.0
+    )
+    max_range = 27.0 if nearest_def > 4.0 else 24.0
+    if observation.distance_to_goal_m > max_range:
         return False
     for opp in observation.nearby_defenders:
-        if opp.distance_m < 2.2:
+        if opp.distance_m < 2.0:
             bearing = angle_to_target(observation.own_position, opp.position)
-            if abs(angle_difference(observation.angle_to_goal_rad, bearing)) < 0.30:
+            if abs(angle_difference(observation.angle_to_goal_rad, bearing)) < 0.28:
                 return observation.distance_to_goal_m <= 12.0
     return True
 
 
+def _lead_ball_target(observation: AgentObservation, pitch: Pitch) -> Position2D:
+    obs_ball = observation.ball
+    assert obs_ball is not None
+    if obs_ball.possession_state not in {BallPossessionState.FREE, BallPossessionState.IN_FLIGHT}:
+        return obs_ball.position
+    dist = distance_2d(observation.own_position, obs_ball.position)
+    speed = math.hypot(obs_ball.velocity.vx, obs_ball.velocity.vy)
+    if speed < 0.5:
+        return obs_ball.position
+    lead_s = min(0.65, dist / 14.0)
+    led = Position2D(
+        x=obs_ball.position.x + obs_ball.velocity.vx * lead_s,
+        y=obs_ball.position.y + obs_ball.velocity.vy * lead_s,
+    )
+    return pitch.clamp_position(led, margin_m=0.5)
+
+
 def _press_or_intercept_ball(
-    observation: AgentObservation, target_player_id: str | None
+    observation: AgentObservation, target_player_id: str | None, pitch: Pitch
 ) -> Action:
-    """Press a visible ball carrier when possible, otherwise move to intercept the ball."""
+    """Press a visible ball carrier when possible, otherwise lead-intercept the ball."""
     obs_ball = observation.ball
     assert obs_ball is not None
     candidate_id = target_player_id or obs_ball.owner_id
@@ -180,7 +245,44 @@ def _press_or_intercept_ball(
         and any(opp.player_id == candidate_id for opp in observation.opponents)
     ):
         return PressAction(target_player_id=candidate_id)
-    return InterceptAction(target_position=obs_ball.position)
+    return InterceptAction(target_position=_lead_ball_target(observation, pitch))
+
+
+def _adjust_offball_anchor(
+    observation: AgentObservation,
+    anchor: Position2D,
+    assignment: RoleAssignmentKind,
+    team_has_ball: bool,
+    pitch: Pitch,
+) -> Position2D:
+    if team_has_ball and assignment == RoleAssignmentKind.SUPPORT:
+        shift_x = 5.0 if observation.attacks_positive_x else -5.0
+        target = Position2D(x=anchor.x + shift_x, y=anchor.y)
+        close_opp = next(
+            (opp for opp in observation.opponents if distance_2d(opp.position, target) < 4.5),
+            None,
+        )
+        if close_opp is not None:
+            away_y = 3.5 if target.y >= close_opp.position.y else -3.5
+            target = Position2D(x=target.x, y=target.y + away_y)
+        return pitch.clamp_position(target, margin_m=1.5)
+    if not team_has_ball and assignment == RoleAssignmentKind.COVER:
+        threat = min(
+            observation.opponents,
+            key=lambda opp: distance_2d(opp.position, anchor),
+            default=None,
+        )
+        if threat is not None and distance_2d(threat.position, anchor) <= 9.0:
+            goal = observation.own_goal_position
+            mark_x = 0.72 * threat.position.x + 0.28 * goal.x
+            mark_y = 0.72 * threat.position.y + 0.28 * goal.y
+            dx, dy = mark_x - anchor.x, mark_y - anchor.y
+            dist = math.hypot(dx, dy)
+            if dist > 4.0:
+                mark_x = anchor.x + (dx / dist) * 4.0
+                mark_y = anchor.y + (dy / dist) * 4.0
+            return pitch.clamp_position(Position2D(x=mark_x, y=mark_y), margin_m=1.5)
+    return anchor
 
 
 def resolve_player_anchor(
@@ -251,9 +353,16 @@ class RuleBasedPolicy:
                     power=0.88,
                     shot_type=ShotType.STANDARD,
                 )
-            chosen = _choose_pass(observation, instruction, self.pitch)
+            chosen = _choose_pass(observation, instruction, self.pitch, allow_any_risk=True)
             if chosen is not None:
                 return chosen
+            own_half_angle = math.pi if observation.attacks_positive_x else 0.0
+            if (
+                observation.play_phase == MatchPlayPhase.KICK_OFF
+                and abs(angle_difference(observation.facing_angle, own_half_angle)) > 0.5
+            ):
+                # Turn toward own half so sight-cone filtered kickoff takers spot teammates.
+                return HoldAction(facing_direction=own_half_angle)
             safe_x = (
                 observation.own_position.x - 10.0
                 if observation.attacks_positive_x
@@ -298,24 +407,33 @@ class RuleBasedPolicy:
             return move_toward(observation.own_position, anchor, self.pitch.center)
 
         self_dist = distance_2d(observation.own_position, obs_ball.position)
-        role_instr = instruction.role_assignments.get(observation.player_id)
-        if role_instr is not None:
-            loose_nearby = (
-                not obs_ball.is_stale
-                and obs_ball.possession_state in {BallPossessionState.FREE, BallPossessionState.IN_FLIGHT}
-                and self_dist <= 4.0
-            )
-            if role_instr.assignment == RoleAssignmentKind.PRESSER or loose_nearby:
-                return _press_or_intercept_ball(observation, role_instr.target_player_id)
-            return move_toward(observation.own_position, anchor, obs_ball.position)
-
+        mate_ids = {mate.player_id for mate in observation.teammates}
+        team_has_ball = obs_ball.owner_id in mate_ids
         mate_dists = [
             distance_2d(mate.position, obs_ball.position)
             for mate in observation.teammates
             if mate.role != PlayerRole.GK
         ]
         closest_to_ball = self_dist <= min(mate_dists, default=999.0) + 0.5
+        role_instr = instruction.role_assignments.get(observation.player_id)
+        if role_instr is not None:
+            loose_ball = (
+                not obs_ball.is_stale
+                and obs_ball.possession_state
+                in {BallPossessionState.FREE, BallPossessionState.IN_FLIGHT}
+                and self_dist <= 10.5
+                and closest_to_ball
+            )
+            if role_instr.assignment == RoleAssignmentKind.PRESSER or loose_ball:
+                return _press_or_intercept_ball(
+                    observation, role_instr.target_player_id, self.pitch
+                )
+            active_anchor = _adjust_offball_anchor(
+                observation, anchor, role_instr.assignment, team_has_ball, self.pitch
+            )
+            return move_toward(observation.own_position, active_anchor, obs_ball.position)
+
         press_range = 12.0 + 20.0 * instruction.pressing_intensity
         if closest_to_ball and self_dist <= press_range:
-            return _press_or_intercept_ball(observation, obs_ball.owner_id)
+            return _press_or_intercept_ball(observation, obs_ball.owner_id, self.pitch)
         return move_toward(observation.own_position, anchor, obs_ball.position)

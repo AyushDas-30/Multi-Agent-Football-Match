@@ -15,7 +15,10 @@ from backend.api.schemas.api_models import (
     CompetitionSummary,
     ExperimentResultsResponse,
     ExperimentStatusResponse,
+    GlobalPlayerSearchResponse,
     LineupPreviewPlayer,
+    ManualSubstitutionRequest,
+    ManualSubstitutionResponse,
     MatchCreateRequest,
     MatchPreviewRequest,
     MatchPreviewResponse,
@@ -157,13 +160,65 @@ class BackendBridge:
             )
         )
 
-    def get_player_detail(self, player_id: str) -> PlayerDetailResponse:
-        return PlayerDetailResponse.model_validate(self._get(f"/players/{player_id}"))
+    def search_players(
+        self,
+        query: str = "",
+        *,
+        position: str | None = None,
+        limit: int = 50,
+        include_baseline: bool = True,
+        offline: bool = False,
+    ) -> GlobalPlayerSearchResponse:
+        return GlobalPlayerSearchResponse.model_validate(
+            self._get(
+                "/players/search",
+                q=query,
+                position=position,
+                limit=limit,
+                include_baseline=include_baseline,
+                offline=offline,
+            )
+        )
 
-    def get_player_seasons(self, player_id: str) -> tuple[PlayerSeasonSummary, ...]:
+    def get_player_detail(
+        self,
+        player_id: str,
+        *,
+        team_id: str | None = None,
+        competition: str | None = None,
+        season: str | None = None,
+        provider: str | None = None,
+        on_date: str | None = None,
+        offline: bool = False,
+    ) -> PlayerDetailResponse:
+        return PlayerDetailResponse.model_validate(
+            self._get(
+                f"/players/{player_id}",
+                team_id=team_id,
+                competition=competition,
+                season=season,
+                provider=provider,
+                on_date=on_date,
+                offline=offline,
+            )
+        )
+
+    def get_player_seasons(
+        self,
+        player_id: str,
+        *,
+        provider: str | None = None,
+        competition: str | None = None,
+        season: str | None = None,
+    ) -> tuple[PlayerSeasonSummary, ...]:
         return tuple(
             PlayerSeasonSummary.model_validate(item)
-            for item in self._get(f"/players/{player_id}/seasons")
+            for item in self._get(
+                f"/players/{player_id}/seasons",
+                provider=provider,
+                competition=competition,
+                season=season,
+            )
         )
 
     def preview_match(self, req: MatchPreviewRequest) -> MatchPreviewResponse:
@@ -195,6 +250,13 @@ class BackendBridge:
     def set_match_speed(self, match_id: str, speed: float) -> MatchStateResponse:
         return MatchStateResponse.model_validate(
             self._post(f"/matches/{match_id}/speed", speed=speed)
+        )
+
+    def apply_manual_substitution(
+        self, match_id: str, req: ManualSubstitutionRequest
+    ) -> ManualSubstitutionResponse:
+        return ManualSubstitutionResponse.model_validate(
+            self._post(f"/matches/{match_id}/substitutions", req)
         )
 
     def update_match_tactics(

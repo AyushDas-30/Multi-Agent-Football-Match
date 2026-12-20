@@ -41,7 +41,13 @@ class XGModelMetadata(BaseModel):
     sample_count: int = Field(ge=0)
     goal_rate: FiniteFloat = Field(ge=0.0, le=1.0)
     brier_score: FiniteFloat | None = Field(default=None, ge=0.0, le=1.0)
+    log_loss: FiniteFloat | None = Field(default=None, ge=0.0)
     mean_predicted_xg: FiniteFloat | None = Field(default=None, ge=0.0, le=1.0)
     l2_penalty: FiniteFloat = Field(default=0.5, ge=0.0)
+    training_seasons: tuple[str, ...] = ()
+    data_cutoff: str | None = None
+    feature_definitions: dict[str, str] = Field(default_factory=dict)
+    calibration_bins: tuple[dict[str, float | int], ...] = ()
+    artifact_sha256: str | None = None
     intercept: FiniteFloat
     coefficients: dict[str, FiniteFloat]
